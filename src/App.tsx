@@ -667,7 +667,8 @@ export default function App() {
     setShowEditAccount(false);
     setShowAddPlatform(false);
     setShowGroupManager(false);
-    setShowInbox(false);
+    // Cửa sổ "notif" chỉ có bảng thông báo: tắt nó đi là cửa sổ trống trơn.
+    if (!IS_NOTIF_WINDOW) setShowInbox(false);
     setShowLan(false);
     setDeleteTarget(null);
   }, []);
@@ -1385,6 +1386,7 @@ export default function App() {
     let cancelled = false;
 
     listen<string>("bch-tray-select-profile", (event) => {
+      if (IS_NOTIF_WINDOW) return;
       const pid = event.payload;
       const acc = accounts.find((a) => a.id === pid);
       if (acc) selectAccount(acc);
