@@ -15,6 +15,7 @@
 7. [Roadmap P0/P1/P2](#7-roadmap-p0p1p2)
 8. [Sprint sửa lỗi đầu tiên (5 hạng mục)](#8-sprint-sửa-lỗi-đầu-tiên-5-hạng-mục)
 9. [Kế hoạch cập nhật: Bảo mật · Chạy nhẹ · Mượt](#9-kế-hoạch-cập-nhật-bảo-mật--chạy-nhẹ--mượt)
+10. [Tiến độ thực hiện](#10-tiến-độ-thực-hiện-cập-nhật-2026-11-22)
 
 ---
 
@@ -354,3 +355,69 @@ Effort: **S** ≤ 0,5 ngày · **M** 1–2 ngày · **L** 3–5 ngày · **XL** 
 | Chuyển tài khoản đã mở | Không nháy trắng, < 200 ms cảm nhận |
 | Kéo sidebar / mở panel | Không gọi lại `switch_active_chat_account` |
 | Cổng mạng mở khi chưa dùng LAN | Không có |
+
+---
+
+## 10. Tiến độ thực hiện (cập nhật 2026-11-22)
+
+> Mục này dành cho người/phiên làm việc tiếp theo. Đọc mục này trước, rồi mới xem mục 9 (lộ trình).
+
+### 10.1. Làm việc ở đâu
+
+- Thư mục dự án trên máy Windows của Henry: `C:\Users\Henry\Downloads\desktop-bubble-chat-pro` (remote `origin` = `xxquachtheanhxx/henry-chat-pro`).
+- **Nhánh thử đang dùng: `devin/1795281350-ui-polish`**. Nhánh này gộp toàn bộ bản sửa của PR #2 đến PR #11 cộng các bản sửa sau đó. Làm tiếp trên nhánh này.
+- `main` chưa có bản sửa nào: **chưa PR nào được merge**. Không merge khi Henry chưa yêu cầu.
+- Build và chạy bản release (giống `scripts\launcher.ps1`):
+  ```
+  npm run build
+  cargo build --release --features tauri/custom-protocol --manifest-path src-tauri\Cargo.toml
+  src-tauri\target\release\henry-chat-pro.exe
+  ```
+  Phải đóng `henry-chat-pro.exe` đang chạy trước khi build, nếu không cargo không ghi đè được file exe. Build release đầy đủ mất khoảng 4 phút.
+- Kiểm tra nhanh trước khi commit: `npx tsc --noEmit -p .`, `npm run build`, `cargo check --manifest-path src-tauri\Cargo.toml`.
+
+### 10.2. Các PR đã mở (tất cả đang mở, chưa merge)
+
+| PR | Nội dung | Base |
+|---|---|---|
+| #1 | File phân tích này | `main` |
+| #2 | CI build trên Windows (`tsc`, `vite build`, `cargo check`) | `main` |
+| #3 | Không mất danh sách tài khoản khi localStorage trống (snapshot restore) | `main` |
+| #4 | LAN: chỉ chạy khi mở panel, bắt buộc mã ghép đôi, giới hạn file 100 MB và số kết nối | `main` |
+| #5 | Hết nháy khung chat khi kéo/mở sidebar hoặc sửa tài khoản khác | `main` |
+| #6 | Tài khoản ẩn chạy chế độ ít RAM; tuỳ chọn cho "ngủ" (`TrySuspend`) | `main` |
+| #7 | Khung chat trống khi mở lại từ khay; icon ghim mở danh sách tài khoản của nền tảng | `main` |
+| #8 | Hiệu ứng tin nhắn mới giống cuộc gọi; báo ở khay/taskbar khi app ẩn; mở tạm panel khi có cuộc gọi | `main` |
+| #9 | Chỉ mở link `http`/`https`; kiểm tra `platform`/`profile_id`; trả lời nhanh chỉ điền, không tự gửi; báo lỗi thật; thoát hẳn khi tắt "thu xuống khay"; privacy mode áp dụng cho WebView | `devin/1795277674-sprint1-all` |
+| #10 | Telegram quét danh sách chat ~8 giây/lần; bỏ `trim_process_ram` và nút "Giải phóng RAM"; `[profile.release]` nhỏ hơn; bỏ `backdrop-filter` | `devin/1795277674-sprint1-all` |
+| #11 | Lỗi nhập liệu hiện trong app thay cho `alert()`; empty state nhóm; `prefers-reduced-motion` | `devin/1795277674-sprint1-all` |
+
+Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
+
+- Commit `15e43be`: cửa sổ "Trung tâm thông báo" (label `notif`) bị trắng nội dung và nằm đè trên màn hình sau khi mở một tài khoản từ khay/thông báo. Nguyên nhân theo đọc code: cửa sổ `notif` cũng nhận sự kiện `bch-tray-select-profile` và gọi `closeAllModals()`, làm tắt luôn bảng thông báo là nội dung duy nhất của nó. Đã sửa trong `src/App.tsx`. **Bản sửa này chưa được build và chạy trên Windows, chưa được Henry xác nhận.**
+
+### 10.3. Trạng thái kiểm thử
+
+- Đã qua trên máy ảo Linux và CI Windows: `tsc`, `vite build`, `cargo check` (kể cả target Windows).
+- Đã build và khởi động được bản release trên máy Windows của Henry (22/11/2026, commit `6c290db`, trước bản sửa `15e43be`).
+- Henry đã xác nhận: bấm icon tài khoản ghim trên thanh bên hoạt động tốt (không đổi hành vi này nếu không cần).
+- Henry báo: mở lại app từ khay "chưa hoạt động hoàn toàn", khung chat chỉ hiện khi chọn profile khác. Đã thêm vẽ lại nhiều lần sau khi hiện cửa sổ (PR #7) nhưng **chưa xác nhận hết lỗi**.
+- Henry báo: "app bị treo bảng thông báo" (xem commit `15e43be` ở trên).
+- **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau.
+
+### 10.4. Việc còn lại (theo thứ tự đề xuất)
+
+1. Build lại nhánh thử (có `15e43be`), mở app, xác nhận bảng thông báo hết lỗi.
+2. Xác nhận trên Windows các mục "chưa thử" ở 10.3, sửa lỗi nào còn.
+3. Tìm nguyên nhân gốc lỗi khung chat trống khi mở lại từ khay.
+4. Dọn thread relay proxy cũ khi đổi cấu hình proxy (`src-tauri/src/net.rs`, `REGISTRY`).
+5. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
+6. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
+7. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
+
+### 10.5. Quyết định của Henry cần giữ
+
+- Bỏ qua giới hạn 14 ngày của Zalo Web: không nghiên cứu, không bypass.
+- Trả lời nhanh không tự gửi: chỉ điền vào ô chat để người dùng kiểm tra người nhận.
+- Mã ghép đôi LAN hiện gửi không mã hoá trong mạng LAN; Henry chưa quyết có cần mã hoá trước khi merge PR #4 hay không.
+- `src-tauri/target-win/` là thư mục sinh ra khi check target Windows trên Linux, không commit.
