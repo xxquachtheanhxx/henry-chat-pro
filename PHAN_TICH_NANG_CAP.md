@@ -394,23 +394,23 @@ Effort: **S** ≤ 0,5 ngày · **M** 1–2 ngày · **L** 3–5 ngày · **XL** 
 
 Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 
-- Commit `15e43be`: cửa sổ "Trung tâm thông báo" (label `notif`) bị trắng nội dung và nằm đè trên màn hình sau khi mở một tài khoản từ khay/thông báo. Nguyên nhân theo đọc code: cửa sổ `notif` cũng nhận sự kiện `bch-tray-select-profile` và gọi `closeAllModals()`, làm tắt luôn bảng thông báo là nội dung duy nhất của nó. Đã sửa trong `src/App.tsx`. **Bản sửa này chưa được build và chạy trên Windows, chưa được Henry xác nhận.**
+- Commit `15e43be`: cửa sổ "Trung tâm thông báo" (label `notif`) bị trắng nội dung và nằm đè trên màn hình sau khi mở một tài khoản từ khay/thông báo. Nguyên nhân theo đọc code: cửa sổ `notif` cũng nhận sự kiện `bch-tray-select-profile` và gọi `closeAllModals()`, làm tắt luôn bảng thông báo là nội dung duy nhất của nó. Đã sửa trong `src/App.tsx` và đã build/mở bản release mới trên Windows; **đang chờ Henry xác nhận giao diện thông báo thực tế**.
 
 ### 10.3. Trạng thái kiểm thử
 
 - Đã qua trên máy ảo Linux và CI Windows: `tsc`, `vite build`, `cargo check` (kể cả target Windows).
 - Đã build và khởi động được bản release trên máy Windows của Henry (22/11/2026, commit `6c290db`, trước bản sửa `15e43be`).
 - Henry đã xác nhận: bấm icon tài khoản ghim trên thanh bên hoạt động tốt (không đổi hành vi này nếu không cần).
-- Henry báo: mở lại app từ khay "chưa hoạt động hoàn toàn", khung chat chỉ hiện khi chọn profile khác. Đã thêm vẽ lại nhiều lần sau khi hiện cửa sổ (PR #7) nhưng **chưa xác nhận hết lỗi**.
-- Henry báo: "app bị treo bảng thông báo" (xem commit `15e43be` ở trên).
+- Henry báo: mở lại app từ khay "chưa hoạt động hoàn toàn", khung chat chỉ hiện khi chọn profile khác. Đã thêm vẽ lại nhiều lần sau khi hiện cửa sổ (PR #7) nhưng chưa hết lỗi; đọc code cho thấy WebView2 con có thể vẫn ở trạng thái suspend/ẩn sau khi main window restore. Đã thêm đánh thức `set_webview_power(..., suspended=false, invisible=false)`, reset bounds và repaint lặp lại sau 150ms/450ms/1200ms; **đang chờ Henry xác nhận trên bản release mới**.
+- Henry báo: "app bị treo bảng thông báo" (xem commit `15e43be` ở trên); bản release mới đã build/mở nhưng **chưa được Henry xác nhận**.
 - **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau.
 
 ### 10.4. Việc còn lại (theo thứ tự đề xuất)
 
-1. Build lại nhánh thử (có `15e43be`), mở app, xác nhận bảng thông báo hết lỗi.
+1. Đã build lại nhánh thử (có `15e43be` và các sửa mới), mở app trên Windows; **đang chờ xác nhận bảng thông báo hết lỗi**.
 2. Xác nhận trên Windows các mục "chưa thử" ở 10.3, sửa lỗi nào còn.
-3. Tìm nguyên nhân gốc lỗi khung chat trống khi mở lại từ khay.
-4. Dọn thread relay proxy cũ khi đổi cấu hình proxy (`src-tauri/src/net.rs`, `REGISTRY`).
+3. Đã thêm sửa theo nguyên nhân khả dĩ của khung chat trống khi mở lại từ khay; **đang chờ xác nhận thực tế**.
+4. Đã dọn thread relay proxy cũ theo owner khi đóng/xoá/evict profile, lỗi tạo WebView và sau khi test proxy; đã thêm unit test cho việc chia sẻ/giải phóng relay (`src-tauri/src/net.rs`, `REGISTRY`).
 5. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
 6. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
 7. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
