@@ -8,10 +8,11 @@
 //! xuất hiện trong command line của tiến trình WebView2.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -230,45 +231,119 @@ fn socks5_connect(
 
 /* -------------------------------- relay -------------------------------- */
 
-fn relay_registry() -> &'static Mutex<HashMap<String, u16>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<String, u16>>> = OnceLock::new();
+struct RelayHandle {
+    port: u16,
+    shutdown: Arc<AtomicBool>,
+    owners: HashSet<String>,
+}
+
+fn relay_registry() -> &'static Mutex<HashMap<String, RelayHandle>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<String, RelayHandle>>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Trả về cổng relay đã chạy cho cấu hình này (tạo mới nếu chưa có).
-/// Mỗi relay chỉ chuyển tiếp tới đúng một proxy, nên khoá là (kind, host, port, hash user/pass).
-fn ensure_relay(cfg: &ProxyConfig) -> Result<u16, String> {
+fn relay_key(cfg: &ProxyConfig) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     use std::hash::{Hash, Hasher};
     cfg.username.hash(&mut hasher);
     cfg.password.hash(&mut hasher);
     let auth_hash = hasher.finish();
-    let key = format!("{}|{}|{}|{}", cfg.kind_norm(), cfg.host.trim(), cfg.port, auth_hash);
+    format!(
+        "{}|{}|{}|{}",
+        cfg.kind_norm(),
+        cfg.host.trim(),
+        cfg.port,
+        auth_hash
+    )
+}
 
-    if let Ok(map) = relay_registry().lock() {
-        if let Some(port) = map.get(&key) {
-            return Ok(*port);
+/// Trả về cổng relay đã chạy cho cấu hình này (tạo mới nếu chưa có).
+/// Mỗi relay chỉ chuyển tiếp tới đúng một proxy, nên khoá là (kind, host, port, hash user/pass).
+fn ensure_relay(cfg: &ProxyConfig, owner: &str) -> Result<u16, String> {
+    let key = relay_key(cfg);
+    let mut map = relay_registry()
+        .lock()
+        .map_err(|_| "Không truy cập được registry relay proxy".to_string())?;
+    if let Some(handle) = map.get_mut(&key) {
+        if !handle.shutdown.load(Ordering::Relaxed) {
+            handle.owners.insert(owner.to_string());
+            return Ok(handle.port);
         }
     }
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("Không cấu hình được relay proxy: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let cfg_clone = cfg.clone();
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_thread = Arc::clone(&shutdown);
 
-    std::thread::spawn(move || {
-        for incoming in listener.incoming() {
-            let Ok(client) = incoming else { continue };
-            let cfg = cfg_clone.clone();
-            std::thread::spawn(move || {
-                let _ = handle_relay_client(client, &cfg);
-            });
+    std::thread::spawn(move || loop {
+        if shutdown_thread.load(Ordering::Relaxed) {
+            break;
+        }
+        match listener.accept() {
+            Ok((client, _)) => {
+                let cfg = cfg_clone.clone();
+                std::thread::spawn(move || {
+                    let _ = handle_relay_client(client, &cfg);
+                });
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     });
 
-    if let Ok(mut map) = relay_registry().lock() {
-        map.insert(key, port);
-    }
+    let mut owners = HashSet::new();
+    owners.insert(owner.to_string());
+    map.insert(
+        key,
+        RelayHandle {
+            port,
+            shutdown,
+            owners,
+        },
+    );
     Ok(port)
+}
+
+/// Đăng ký `owner` (thường là label WebView) đang dùng relay của cấu hình này.
+/// Khi owner cuối cùng được release, listener dừng và cổng loopback được giải phóng.
+pub fn acquire_relay(owner: &str, cfg: &ProxyConfig) -> Result<u16, String> {
+    release_relay(owner);
+    ensure_relay(cfg, owner)
+}
+
+/// Gỡ owner khỏi mọi relay. Relay không còn owner nào sẽ thoát vòng accept.
+pub fn release_relay(owner: &str) {
+    let stopped: Vec<RelayHandle> = relay_registry()
+        .lock()
+        .map(|mut map| {
+            let keys: Vec<String> = map
+                .iter_mut()
+                .filter_map(|(key, handle)| {
+                    if handle.owners.remove(owner) && handle.owners.is_empty() {
+                        Some(key.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| map.remove(&key))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    for handle in stopped {
+        handle.shutdown.store(true, Ordering::Relaxed);
+    }
 }
 
 fn handle_relay_client(mut client: TcpStream, cfg: &ProxyConfig) -> Result<(), String> {
@@ -362,12 +437,13 @@ fn rewrite_plain_request(text: &str, cfg: &ProxyConfig) -> String {
 /* ------------------------------ public API ----------------------------- */
 
 /// Tham số dòng lệnh WebView2 cho profile. `None` = không dùng proxy.
-pub fn build_proxy_args(cfg: &ProxyConfig) -> Result<Option<String>, String> {
+/// `owner` giữ relay sống trong suốt vòng đời WebView dùng cấu hình này.
+pub fn build_proxy_args(owner: &str, cfg: &ProxyConfig) -> Result<Option<String>, String> {
     if !cfg.is_usable() {
         return Ok(None);
     }
     let server = if cfg.needs_auth() {
-        let port = ensure_relay(cfg)?;
+        let port = acquire_relay(owner, cfg)?;
         format!("http://127.0.0.1:{port}")
     } else if cfg.kind_norm() == "socks5" {
         format!("socks5://{}:{}", cfg.host.trim(), cfg.port)
@@ -431,6 +507,12 @@ pub fn test_proxy(cfg: &ProxyConfig) -> ProxyTestResult {
         "trực tiếp (không proxy)".to_string()
     };
 
+    static TEST_OWNER_SEQ: AtomicU64 = AtomicU64::new(1);
+    let test_owner = format!(
+        "__proxy_test_{}",
+        TEST_OWNER_SEQ.fetch_add(1, Ordering::Relaxed)
+    );
+
     let outcome = (|| -> Result<String, String> {
         if !cfg.is_usable() {
             let mut stream = connect_timeout(TARGET, 80, Duration::from_secs(10))?;
@@ -446,7 +528,7 @@ pub fn test_proxy(cfg: &ProxyConfig) -> ProxyTestResult {
         }
 
         if cfg.needs_auth() {
-            let port = ensure_relay(cfg)?;
+            let port = acquire_relay(&test_owner, cfg)?;
             let mut stream = connect_timeout("127.0.0.1", port, Duration::from_secs(10))?;
             stream
                 .set_read_timeout(Some(Duration::from_secs(20)))
@@ -500,6 +582,7 @@ pub fn test_proxy(cfg: &ProxyConfig) -> ProxyTestResult {
         stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         read_http_body(&mut stream)
     })();
+    release_relay(&test_owner);
 
     let latency_ms = started.elapsed().as_millis() as u64;
     match outcome {
@@ -530,5 +613,43 @@ pub fn test_proxy(cfg: &ProxyConfig) -> ProxyTestResult {
             via,
             message: err,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth_proxy() -> ProxyConfig {
+        ProxyConfig {
+            enabled: true,
+            kind: "http".to_string(),
+            host: "127.0.0.1".to_string(),
+            port: 18080,
+            username: "user".to_string(),
+            password: "pass".to_string(),
+            bypass: String::new(),
+        }
+    }
+
+    #[test]
+    fn relay_is_shared_by_owners_and_released_with_last_owner() {
+        let cfg = auth_proxy();
+        let port_a = acquire_relay("chat_test_a", &cfg).unwrap();
+        let port_b = acquire_relay("chat_test_b", &cfg).unwrap();
+        assert_eq!(port_a, port_b);
+
+        release_relay("chat_test_a");
+        let key = relay_key(&cfg);
+        let map = relay_registry().lock().unwrap();
+        assert_eq!(map.get(&key).unwrap().owners.len(), 1);
+        drop(map);
+
+        release_relay("chat_test_b");
+        std::thread::sleep(Duration::from_millis(80));
+        let map = relay_registry().lock().unwrap();
+        assert!(!map.contains_key(&key));
+        drop(map);
+        assert!(connect_timeout("127.0.0.1", port_a, Duration::from_millis(100)).is_err());
     }
 }

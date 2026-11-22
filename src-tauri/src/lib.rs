@@ -1505,6 +1505,7 @@ fn evict_idle_webviews(app: &AppHandle, state: &Arc<WorkspaceState>) {
         if let Ok(mut m) = state.label_profile.lock() {
             m.remove(&label);
         }
+        net::release_relay(&label);
     }
 }
 
@@ -2018,8 +2019,12 @@ async fn switch_active_chat_account(
             .unwrap_or_default();
         // Bật cờ tắt tracking prevention của WebView2: Messenger/Facebook và một số site
         // otherwise chặn cookie third-party, khiến phiên đăng nhập không được lưu.
+        if let Some(main_win) = app.get_webview_window("main") {
+            builder = builder.parent(&main_win).map_err(|e| e.to_string())?;
+        }
+
         let mut extra_args = String::from("--disable-features=msTrackingPrevention,ThirdPartyStoragePartitioning,BlockThirdPartyCookies --disable-blink-features=AutomationControlled");
-        match net::build_proxy_args(&profile_web.proxy) {
+        match net::build_proxy_args(&target_label, &profile_web.proxy) {
             Ok(Some(proxy_args)) => {
                 extra_args.push(' ');
                 extra_args.push_str(&proxy_args);
@@ -2034,10 +2039,6 @@ async fn switch_active_chat_account(
         #[cfg(not(target_os = "windows"))]
         {
             let _ = extra_args;
-        }
-
-        if let Some(main_win) = app.get_webview_window("main") {
-            builder = builder.parent(&main_win).map_err(|e| e.to_string())?;
         }
 
         let notify_enabled = state.is_profile_notify_enabled(&profile_id);
@@ -2063,6 +2064,7 @@ async fn switch_active_chat_account(
         let built_win = match builder.build() {
             Ok(win) => win,
             Err(err) => {
+                net::release_relay(&target_label);
                 eprintln!("[chat-window] tạo cửa sổ lỗi: {err}");
                 return Err(err.to_string());
             }
@@ -2245,6 +2247,7 @@ async fn close_chat_window(
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.close();
     }
+    net::release_relay(&label);
     Ok("closed".to_string())
 }
 
@@ -2461,6 +2464,7 @@ async fn delete_chat_profile_completely(
             hide_chat_window_completely(&win);
             let _ = win.close();
         }
+        net::release_relay(&label);
     }
 
     if let Ok(app_data_dir) = app.path().app_local_data_dir() {
@@ -2526,6 +2530,12 @@ fn reveal_main_window(app: &AppHandle, state: &Arc<WorkspaceState>) {
     if let Ok(mut lb) = state.last_bounds.lock() {
         *lb = None;
     }
+    let active = state.active_chat_label.lock().ok().and_then(|g| g.clone());
+    if let Some(chat_win) = active.and_then(|label| app.get_webview_window(&label)) {
+        // Nếu WebView đang ở trạng thái suspend/low-visibility từ trước khi thu xuống khay,
+        // chỉ SetWindowPos/ShowWindow sẽ hiện một bề mặt trống cho tới khi chọn profile khác.
+        set_webview_power(&chat_win, false, false);
+    }
     sync_embedded_chat_bounds(app, state);
 
     // Cửa sổ chính vừa hiện lại có thể chưa ổn định kích thước/tiêu điểm, và WebView2 của khung
@@ -2544,6 +2554,7 @@ fn reveal_main_window(app: &AppHandle, state: &Arc<WorkspaceState>) {
             }
             let active = state_clone.active_chat_label.lock().ok().and_then(|g| g.clone());
             if let Some(win) = active.and_then(|l| app_clone.get_webview_window(&l)) {
+                set_webview_power(&win, false, false);
                 repaint_webview(&win);
             }
             if let Ok(mut lb) = state_clone.last_bounds.lock() {
