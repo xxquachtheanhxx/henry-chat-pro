@@ -407,7 +407,8 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 - Đã kiểm tra nhanh trên Windows bằng cách khởi động lại release: cửa sổ chính hiện lại và WebView con của profile đang chọn xuất hiện; **vẫn cần Henry xác nhận thao tác tay với khay/thông báo**.
 - Henry báo click nhóm trên thanh điều hướng tự đổi sang profile mặc định và yêu cầu thêm ghim nền tảng/nhóm/profile cùng danh sách profile dùng gần đây/đang chạy nền. Đã sửa: đổi bộ lọc không còn tự đổi `selectedAccountId`; `PlatformItem.pinned` và `UserGroup.pinned` cho phép ghim lên rail; bảng nổi rail hỗ trợ ghim/bỏ ghim; nút `🕘` trên rail mở danh sách “Dùng gần đây” dựa trên `bch_pro_recent_profiles_v1`; command Rust `list_running_chat_profiles` liệt kê profile còn WebView đang chạy nền.
 - Henry yêu cầu phím tắt chuyển nhanh giữa các profile đang mở. Đã sửa: `Ctrl+Tab` / `Ctrl+Shift+Tab` và `Ctrl+PageDown` / `Ctrl+PageUp` chỉ vòng qua profile có WebView đang tồn tại; `Alt+1…9` mở nhanh profile đang chạy; `Ctrl+1…9` giữ nguyên chọn theo danh sách đang lọc; bridge WebView2 chuyển phím tắt từ trong trang chat về cửa sổ chính để phím vẫn hoạt động khi đang gõ/chat.
-- **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau, phím tắt mới bên trong WebView chat.
+- Henry yêu cầu file tải tự lưu vào thư mục Downloads của máy hoặc thư mục người dùng chọn, gộp trong thư mục con của ứng dụng. Đã sửa: mỗi WebView profile gắn `DownloadStarting` (qua `ICoreWebView2_4`) đặt đích về `<base>/Henry Chat Pro/<platform>/<tên (id) profile>/<file>`; mặc định `<base>` là thư mục Downloads của OS, còn Cài đặt cho phép chọn/đặt lại thư mục gốc (lưu `download_settings.json` trong app local data) và mở thư mục bằng Explorer; file LAN cũng nằm dưới `<base>/Henry Chat Pro/LAN`; tên file/thư mục được chuẩn hoá ký tự cấm và tên reserved của Windows; đường dẫn đích được "giữ chỗ" để file trùng tên được đổi thành `name (1).ext`, `name (2).ext`... và nhả khi download kết thúc. Logic đường dẫn/reservation ở `src-tauri/src/download_utils.rs` với unit test; **đang chờ Henry xác nhận tải thực tế**.
+- **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau, phím tắt mới bên trong WebView chat, luồng tải file/chọn thư mục tải mới.
 
 ### 10.4. Việc còn lại (theo thứ tự đề xuất)
 
@@ -416,9 +417,10 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 3. Đã thêm sửa theo nguyên nhân khả dĩ của khung chat trống khi mở lại từ khay; **đang chờ xác nhận thực tế**.
 4. Đã dọn thread relay proxy cũ theo owner khi đóng/xoá/evict profile, lỗi tạo WebView và sau khi test proxy; đã thêm unit test cho việc chia sẻ/giải phóng relay (`src-tauri/src/net.rs`, `REGISTRY`).
 5. Đã sửa điều hướng rail: lọc nhóm/nền tảng không tự đổi profile; có ghim platform/group/profile; có mục “Dùng gần đây” và trạng thái “Chạy nền” từ WebView còn tồn tại. Bản release mới đã mở; **đang chờ Henry xác nhận thao tác thực tế**.
-6. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
-7. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
-8. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
+6. Đã sửa luồng tải file: `DownloadStarting` gắn cho mọi WebView profile, đích `<base>/Henry Chat Pro/<platform>/<profile>/<file>`; thư mục gốc tùy chọn trong Cài đặt (có chọn/đặt lại/mở); file LAN vào `<base>/Henry Chat Pro/LAN`; chống trùng tên bằng reservation và chuẩn hoá tên Windows. Bản release đã build và mở (PID mới); **đang chờ Henry tải thử và kiểm tra thư mục**.
+7. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
+8. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
+9. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
 
 ### 10.5. Quyết định của Henry cần giữ
 
