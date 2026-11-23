@@ -405,6 +405,7 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 - Henry báo: "app bị treo bảng thông báo" (xem commit `15e43be` ở trên); bản release mới đã build/mở nhưng **chưa được Henry xác nhận**.
 - Henry yêu cầu thêm: click ra ngoài thì ẩn trung tâm thông báo; double-click icon khay mở app; khi mở lại app thì hiện lại khung chat của profile dùng lần cuối. Đã sửa: cửa sổ `notif` tự ẩn khi mất focus và không còn đặt `modal_overlay_open`, double-click trái trên icon khay gọi `reveal_main_window`, `selectedAccountId` được lưu/khôi phục trong `workspace_snapshot.json`, và sau lệnh tạo WebView đầu tiên app gọi lại `show_main_window`.
 - Đã kiểm tra nhanh trên Windows bằng cách khởi động lại release: cửa sổ chính hiện lại và WebView con của profile đang chọn xuất hiện; **vẫn cần Henry xác nhận thao tác tay với khay/thông báo**.
+- Henry báo click nhóm trên thanh điều hướng tự đổi sang profile mặc định và yêu cầu thêm ghim nền tảng/nhóm/profile cùng danh sách profile dùng gần đây/đang chạy nền. Đã sửa: đổi bộ lọc không còn tự đổi `selectedAccountId`; profile ghim mở đúng profile thay vì mở danh sách theo nền tảng; `PlatformItem.pinned` và `UserGroup.pinned` cho phép ghim lên rail; bảng nổi rail hỗ trợ ghim/bỏ ghim; sidebar có mục “Dùng gần đây” dựa trên `bch_pro_recent_profiles_v1`; command Rust `list_running_chat_profiles` liệt kê profile còn WebView đang chạy nền.
 - **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau.
 
 ### 10.4. Việc còn lại (theo thứ tự đề xuất)
@@ -413,9 +414,10 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 2. Xác nhận trên Windows các mục "chưa thử" ở 10.3, sửa lỗi nào còn.
 3. Đã thêm sửa theo nguyên nhân khả dĩ của khung chat trống khi mở lại từ khay; **đang chờ xác nhận thực tế**.
 4. Đã dọn thread relay proxy cũ theo owner khi đóng/xoá/evict profile, lỗi tạo WebView và sau khi test proxy; đã thêm unit test cho việc chia sẻ/giải phóng relay (`src-tauri/src/net.rs`, `REGISTRY`).
-5. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
-6. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
-7. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
+5. Đã sửa điều hướng rail: lọc nhóm/nền tảng không tự đổi profile; có ghim platform/group/profile; có mục “Dùng gần đây” và trạng thái “Chạy nền” từ WebView còn tồn tại. Bản release mới đã mở; **đang chờ Henry xác nhận thao tác thực tế**.
+6. Tách `src/App.tsx` thành hooks/components có `React.memo`, để thông báo/toast không vẽ lại toàn bộ giao diện.
+7. Bảo mật P1 (mục 9): mật khẩu proxy vào Windows Credential Manager, CSP, tắt `withGlobalTauri`, mã hoá mã ghép đôi LAN, nonce cho title IPC, giới hạn tự cấp quyền mic/camera.
+8. Đo RAM/CPU trên Windows theo tiêu chí ở mục 9.
 
 ### 10.5. Quyết định của Henry cần giữ
 
