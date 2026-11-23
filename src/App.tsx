@@ -558,7 +558,7 @@ export default function App() {
   /** Mở tạm khung tài khoản khi đang bật chế độ ẩn (bấm 💬 trên thanh điều hướng). */
   const [panelPeek, setPanelPeek] = useState(false);
   /** Bảng nổi hiện profile của một nhóm khi bấm vào nhóm trên thanh điều hướng. */
-  const [railGroupMenu, setRailGroupMenu] = useState<{ kind: "group" | "platform"; id: string; top: number } | null>(null);
+  const [railGroupMenu, setRailGroupMenu] = useState<{ kind: "group" | "platform" | "recent"; id: string; top: number } | null>(null);
   const panelVisible = !settings.hideAccountPanel || panelPeek;
   /** Phần chiều ngang mà thanh điều hướng + khung tài khoản chiếm hai bên. */
   const accountPanelSpan = panelVisible ? RAIL_WIDTH + SIDEBAR_WIDTH : RAIL_WIDTH;
@@ -766,6 +766,7 @@ export default function App() {
       if (
         el?.closest(".bch-rail-flyout") ||
         el?.closest(".bch-rail-group-btn") ||
+        el?.closest(".bch-rail-recent-btn") ||
         el?.closest(".bch-rail-pin")
       )
         return;
@@ -2167,11 +2168,25 @@ export default function App() {
                     key={acc.id}
                     type="button"
                     className={`bch-rail-pin ${selectedAccountId === acc.id ? "active" : ""} ${pinAlertClass}`}
-                    title={`${acc.name} • ${plat.name}\nBấm: mở profile • Chuột phải: chỉnh sửa`}
-                    onClick={() => {
-                      setRailGroupMenu(null);
-                      setPanelPeek(false);
-                      selectAccount(acc);
+                    title={`${acc.name} • ${plat.name}\nChuột phải: chỉnh sửa`}
+                    onClick={(e) => {
+                      const siblings = accounts.filter((a) => a.platformId === acc.platformId);
+                      // Giữ hành vi cũ: nền tảng chỉ có 1 tài khoản thì mở thẳng;
+                      // nhiều tài khoản thì hiện danh sách để người dùng tự chọn.
+                      if (siblings.length <= 1) {
+                        setRailGroupMenu(null);
+                        setPanelPeek(false);
+                        selectAccount(acc);
+                        return;
+                      }
+                      closeAllModals();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const maxTop = Math.max(10, window.innerHeight - 130 - siblings.length * 38);
+                      setRailGroupMenu({
+                        kind: "platform",
+                        id: acc.platformId,
+                        top: Math.max(10, Math.min(rect.top - 8, maxTop)),
+                      });
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -2209,7 +2224,6 @@ export default function App() {
                         railGroupMenu?.kind === "platform" && railGroupMenu.id === plat.id;
                       closeAllModals();
                       setSidebarFilter({ kind: "platform", id: plat.id });
-                      setPanelPeek(false);
                       if (alreadyOpen || members.length === 0) return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       const maxTop = Math.max(10, window.innerHeight - 130 - members.length * 38);
@@ -2245,7 +2259,6 @@ export default function App() {
                         railGroupMenu?.kind === "group" && railGroupMenu.id === g.id;
                       closeAllModals();
                       setSidebarFilter({ kind: "group", id: g.id });
-                      setPanelPeek(false);
                       if (alreadyOpen || members.length === 0) return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       const maxTop = Math.max(10, window.innerHeight - 130 - members.length * 38);
@@ -2269,16 +2282,45 @@ export default function App() {
               })}
             </div>
           )}
+          <button
+            type="button"
+            className={`bch-rail-btn bch-rail-recent-btn ${railGroupMenu?.kind === "recent" ? "active" : ""}`}
+            title={`Dùng gần đây (${recentProfiles.length})${runningBackgroundCount > 0 ? ` • ${runningBackgroundCount} đang chạy nền` : ""}`}
+            onClick={(e) => {
+              const alreadyOpen = railGroupMenu?.kind === "recent";
+              closeAllModals();
+              if (alreadyOpen || recentProfiles.length === 0) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const maxTop = Math.max(10, window.innerHeight - 120 - recentProfiles.length * 42);
+              setRailGroupMenu({
+                kind: "recent",
+                id: "recent",
+                top: Math.max(10, Math.min(rect.top - 8, maxTop)),
+              });
+            }}
+          >
+            🕘
+            {runningBackgroundCount > 0 && (
+              <span className="bch-rail-badge">{runningBackgroundCount}</span>
+            )}
+          </button>
           {railGroupMenu &&
             (() => {
+              const isRecentMenu = railGroupMenu.kind === "recent";
               const isPlatformMenu = railGroupMenu.kind === "platform";
-              const group = isPlatformMenu
-                ? platforms.find((p) => p.id === railGroupMenu.id)
-                : groups.find((g) => g.id === railGroupMenu.id);
+              const group = isRecentMenu
+                ? { id: "recent", name: "Dùng gần đây", color: "#2563eb", pinned: false }
+                : isPlatformMenu
+                  ? platforms.find((p) => p.id === railGroupMenu.id)
+                  : groups.find((g) => g.id === railGroupMenu.id);
               if (!group) return null;
-              const members = accounts.filter((a) =>
-                isPlatformMenu ? a.platformId === group.id : (a.groupIds || []).includes(group.id)
-              );
+              const members = isRecentMenu
+                ? recentProfiles
+                : accounts.filter((a) =>
+                    isPlatformMenu
+                      ? a.platformId === group.id
+                      : (a.groupIds || []).includes(group.id)
+                  );
               return (
                 <div
                   className={`bch-rail-flyout ${
@@ -2293,18 +2335,20 @@ export default function App() {
                     />
                     <span className="bch-rail-flyout-title">{group.name}</span>
                     <span className="bch-rail-flyout-count">{members.length}</span>
-                    <button
-                      type="button"
-                      className="bch-rail-flyout-pin-btn"
-                      title={group.pinned ? "Bỏ ghim khỏi thanh điều hướng" : "Ghim lên thanh điều hướng"}
-                      onClick={() =>
-                        isPlatformMenu
-                          ? togglePlatformPin(group as PlatformItem)
-                          : toggleGroupPin(group as UserGroup)
-                      }
-                    >
-                      {group.pinned ? "📍" : "📌"}
-                    </button>
+                    {!isRecentMenu && (
+                      <button
+                        type="button"
+                        className="bch-rail-flyout-pin-btn"
+                        title={group.pinned ? "Bỏ ghim khỏi thanh điều hướng" : "Ghim lên thanh điều hướng"}
+                        onClick={() =>
+                          isPlatformMenu
+                            ? togglePlatformPin(group as PlatformItem)
+                            : toggleGroupPin(group as UserGroup)
+                        }
+                      >
+                        {group.pinned ? "📍" : "📌"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="bch-toast-close"
@@ -2316,14 +2360,17 @@ export default function App() {
                   <div className="bch-rail-flyout-list">
                     {members.length === 0 && (
                       <div className="bch-rail-flyout-empty">
-                        {isPlatformMenu
-                          ? "Nền tảng chưa có profile."
-                          : "Nhóm chưa có profile. Bấm ✎ Sửa trên thẻ tài khoản để thêm vào nhóm."}
+                        {isRecentMenu
+                          ? "Chưa có profile nào được dùng gần đây."
+                          : isPlatformMenu
+                            ? "Nền tảng chưa có profile."
+                            : "Nhóm chưa có profile. Bấm ✎ Sửa trên thẻ tài khoản để thêm vào nhóm."}
                       </div>
                     )}
                     {members.map((acc) => {
                       const plat = getPlatform(acc.platformId);
                       const unread = profileAlerts[acc.id]?.unreadCount || 0;
+                      const isRunning = runningProfileIds.includes(acc.id);
                       return (
                         <button
                           key={acc.id}
@@ -2348,6 +2395,9 @@ export default function App() {
                             )}
                           </span>
                           <span className="bch-rail-flyout-name">{acc.name}</span>
+                          <span className="bch-rail-flyout-status">
+                            {selectedAccountId === acc.id ? "Đang mở" : isRunning ? "Nền" : ""}
+                          </span>
                           {acc.pinned ? <span className="bch-rail-flyout-pin">📌</span> : null}
                           {unread > 0 && (
                             <span className="bch-rail-flyout-badge">
@@ -2536,59 +2586,6 @@ export default function App() {
                     </button>
                   </div>
                 ))}
-              </div>
-            )}
-
-            {recentProfiles.length > 0 && (
-              <div className="bch-plat-section bch-recent-section">
-                <div className="bch-section-top">
-                  <span className="bch-section-label">Dùng gần đây</span>
-                  <span className="bch-recent-count">
-                    {runningBackgroundCount > 0 ? `${runningBackgroundCount} đang chạy nền` : "—"}
-                  </span>
-                </div>
-                <div className="bch-recent-list">
-                  {recentProfiles.map((acc) => {
-                    const plat = getPlatform(acc.platformId);
-                    const isSelected = selectedAccountId === acc.id;
-                    const isRunning = runningProfileIds.includes(acc.id);
-                    const unread = profileAlerts[acc.id]?.unreadCount || 0;
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        className={`bch-recent-item ${isSelected ? "active" : ""}`}
-                        title={`${acc.name} • ${plat.name}`}
-                        onClick={() => {
-                          setPanelPeek(false);
-                          selectAccount(acc);
-                        }}
-                      >
-                        <span
-                          className="bch-recent-avatar"
-                          style={{ backgroundColor: acc.avatarDataUrl ? "transparent" : plat.color }}
-                        >
-                          {acc.avatarDataUrl ? (
-                            <img src={acc.avatarDataUrl} alt={acc.name} />
-                          ) : (
-                            profileInitials(acc.name)
-                          )}
-                        </span>
-                        <span className="bch-recent-meta">
-                          <span className="bch-recent-name">{acc.name}</span>
-                          <span className="bch-recent-sub">
-                            {isSelected ? "Đang mở" : isRunning ? "Chạy nền" : "Gần đây"}
-                          </span>
-                        </span>
-                        {unread > 0 && (
-                          <span className="bch-rail-flyout-badge">
-                            {unread > 99 ? "99+" : unread}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             )}
 
