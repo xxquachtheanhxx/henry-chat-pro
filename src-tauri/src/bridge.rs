@@ -11,6 +11,7 @@
 //!   {"id":"..","op":"storage:set","key":"..","value":".."}
 //!   {"id":"..","op":"storage:remove","key":".."}
 //!   {"id":"..","op":"addons:list"}
+//!   {"op":"shortcut","action":"next|prev|open:N"}
 
 use serde_json::{json, Value};
 use std::fs;
@@ -57,6 +58,22 @@ pub fn handle_message(app: &AppHandle, platform: &str, profile_id: &str, raw: &s
     let op = parsed.get("op").and_then(|v| v.as_str()).unwrap_or("");
     let id = parsed.get("id").and_then(|v| v.as_str()).unwrap_or("");
     if op.is_empty() {
+        return None;
+    }
+
+    if op == "shortcut" {
+        let action = parsed.get("action").and_then(|v| v.as_str()).unwrap_or("");
+        let allowed = action == "next"
+            || action == "prev"
+            || (action.starts_with("open:")
+                && action[5..].parse::<usize>().map(|n| (1..=9).contains(&n)).unwrap_or(false));
+        if allowed {
+            let _ = app.emit_to(
+                "main",
+                "bch-profile-shortcut",
+                json!({ "action": action, "profile_id": profile_id }),
+            );
+        }
         return None;
     }
 
@@ -237,6 +254,26 @@ pub fn shim_script(platform: &str, profile_id: &str) -> String {
             }}, 4000);
         }});
     }}
+
+    window.addEventListener('keydown', function (e) {{
+        var key = e.key || '';
+        var action = '';
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'Tab') {{
+            action = e.shiftKey ? 'prev' : 'next';
+        }} else if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'PageDown') {{
+            action = 'next';
+        }} else if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'PageUp') {{
+            action = 'prev';
+        }} else if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code || '')) {{
+            action = 'open:' + e.code.slice(5);
+        }}
+        if (!action) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (webview && typeof webview.postMessage === 'function') {{
+            webview.postMessage(JSON.stringify({{ op: 'shortcut', action: action }}));
+        }}
+    }}, true);
 
     window.__BCH_BRIDGE__ = {{
         version: 2,

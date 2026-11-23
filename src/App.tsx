@@ -1193,6 +1193,13 @@ export default function App() {
         .slice(0, 6),
     [accounts, recentProfileIds]
   );
+  const runningProfiles = useMemo(
+    () =>
+      runningProfileIds
+        .map((id) => accounts.find((acc) => acc.id === id))
+        .filter((acc): acc is AccountProfile => !!acc),
+    [accounts, runningProfileIds]
+  );
   const runningBackgroundCount = useMemo(
     () =>
       runningProfileIds.filter(
@@ -1553,10 +1560,34 @@ export default function App() {
     [closeAllModals]
   );
 
-  // Phím tắt chuyển nhanh tài khoản: Ctrl+1…9 mở tài khoản theo thứ tự đang hiển thị,
-  // Ctrl+Tab / Ctrl+Shift+Tab chuyển kế tiếp / quay lại.
+  const switchOpenProfile = useCallback(
+    (action: string): boolean => {
+      if (action === "next" || action === "prev") {
+        if (runningProfiles.length < 2) return false;
+        const current = runningProfiles.findIndex((a) => a.id === selectedAccountId);
+        const step = action === "next" ? 1 : -1;
+        const next =
+          runningProfiles[(current + step + runningProfiles.length) % runningProfiles.length];
+        if (!next) return false;
+        selectAccount(next);
+        return true;
+      }
+      if (action.startsWith("open:")) {
+        const index = Number(action.slice(5));
+        const acc = runningProfiles[index - 1];
+        if (!acc) return false;
+        selectAccount(acc);
+        return true;
+      }
+      return false;
+    },
+    [runningProfiles, selectedAccountId, selectAccount]
+  );
+
+  // Phím tắt: Ctrl+1…9 chọn theo danh sách đang lọc; Ctrl+Tab/PageUp/PageDown
+  // và Alt+1…9 chỉ di chuyển giữa các profile có WebView đang mở/chạy nền.
   useEffect(() => {
-    if (!TAURI_READY) return;
+    if (!TAURI_READY || IS_NOTIF_WINDOW) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
@@ -1567,21 +1598,26 @@ export default function App() {
           el.tagName === "SELECT" ||
           el.isContentEditable);
       if (typing) return;
+
+      const codeDigit = /^Digit([1-9])$/.exec(event.code)?.[1] || "";
+      const keyDigit = /^[1-9]$/.test(event.key) ? event.key : "";
+      const digit = codeDigit || keyDigit;
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey && digit) {
+        if (switchOpenProfile(`open:${digit}`)) event.preventDefault();
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 
-      if (event.key === "Tab") {
-        if (filteredAccounts.length < 2) return;
-        event.preventDefault();
-        const current = filteredAccounts.findIndex((a) => a.id === selectedAccountId);
-        const step = event.shiftKey ? -1 : 1;
-        const next =
-          filteredAccounts[(current + step + filteredAccounts.length) % filteredAccounts.length];
-        if (next) selectAccount(next);
+      if (event.key === "Tab" || event.key === "PageDown" || event.key === "PageUp") {
+        const action =
+          event.key === "PageUp" || (event.key === "Tab" && event.shiftKey) ? "prev" : "next";
+        if (switchOpenProfile(action)) event.preventDefault();
         return;
       }
 
-      if (event.shiftKey || !/^[1-9]$/.test(event.key)) return;
-      const acc = filteredAccounts[Number(event.key) - 1];
+      if (event.shiftKey || !keyDigit) return;
+      const acc = filteredAccounts[Number(keyDigit) - 1];
       if (!acc) return;
       event.preventDefault();
       selectAccount(acc);
@@ -1589,7 +1625,23 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filteredAccounts, selectedAccountId, selectAccount]);
+  }, [filteredAccounts, selectAccount, switchOpenProfile]);
+
+  // WebView chat là cửa sổ native nên khi đang gõ/chat thì phím tắt không đi
+  // qua React window. Bridge trong từng trang sẽ chuyển tiếp shortcut về đây.
+  useEffect(() => {
+    if (!TAURI_READY || IS_NOTIF_WINDOW) return;
+    let unlisten: (() => void) | undefined;
+    void listen<{ action?: string }>("bch-profile-shortcut", (event) => {
+      const action = event.payload?.action || "";
+      if (action) switchOpenProfile(action);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [switchOpenProfile]);
 
   const openAddAccount = useCallback(
     (platformId?: string) => {
@@ -2285,7 +2337,7 @@ export default function App() {
           <button
             type="button"
             className={`bch-rail-btn bch-rail-recent-btn ${railGroupMenu?.kind === "recent" ? "active" : ""}`}
-            title={`Dùng gần đây (${recentProfiles.length})${runningBackgroundCount > 0 ? ` • ${runningBackgroundCount} đang chạy nền` : ""}`}
+            title={`Dùng gần đây (${recentProfiles.length})${runningBackgroundCount > 0 ? ` • ${runningBackgroundCount} đang chạy nền` : ""}\nCtrl+Tab: chuyển profile đang mở • Alt+1…9: mở nhanh`}
             onClick={(e) => {
               const alreadyOpen = railGroupMenu?.kind === "recent";
               closeAllModals();
@@ -3724,9 +3776,9 @@ export default function App() {
                 </p>
               </div>
               <p style={{ margin: "10px 0 0", fontSize: 11, color: "var(--bch-muted)", lineHeight: 1.5 }}>
-                ⌨️ Phím tắt: <strong>Ctrl + 1…9</strong> mở tài khoản theo thứ tự đang hiển thị •{" "}
-                <strong>Ctrl + Tab</strong> / <strong>Ctrl + Shift + Tab</strong> chuyển kế tiếp hoặc
-                quay lại.
+                ⌨️ Phím tắt: <strong>Ctrl + 1…9</strong> chọn theo danh sách đang lọc •{" "}
+                <strong>Ctrl + Tab</strong> / <strong>Ctrl + Shift + Tab</strong> chuyển giữa profile đang mở •{" "}
+                <strong>Ctrl + PageUp/PageDown</strong> hoặc <strong>Alt + 1…9</strong> chọn nhanh profile đang chạy.
               </p>
             </div>
 
