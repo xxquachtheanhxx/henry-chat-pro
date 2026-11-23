@@ -50,6 +50,11 @@ export interface ProxyTestResult {
   message: string;
 }
 
+export interface DownloadDirInfo {
+  base: string;
+  effective: string;
+}
+
 export interface UserGroup {
   id: string;
   name: string;
@@ -554,6 +559,7 @@ export default function App() {
 
   /* -------------------------------- Modals -------------------------------- */
   const [showSettings, setShowSettings] = useState(false);
+  const [downloadDirInfo, setDownloadDirInfo] = useState<DownloadDirInfo | null>(null);
 
   /** Mở tạm khung tài khoản khi đang bật chế độ ẩn (bấm 💬 trên thanh điều hướng). */
   const [panelPeek, setPanelPeek] = useState(false);
@@ -2098,6 +2104,43 @@ export default function App() {
       return;
     }
     await callTauri("confirm_and_exit_app");
+  };
+
+  const refreshDownloadDir = useCallback(async () => {
+    const info = await callTauri<DownloadDirInfo>("get_download_dir");
+    if (info) setDownloadDirInfo(info);
+  }, []);
+
+  useEffect(() => {
+    if (!TAURI_READY || IS_NOTIF_WINDOW) return;
+    void refreshDownloadDir();
+  }, [refreshDownloadDir]);
+
+  const chooseDownloadDir = async () => {
+    const res = await callTauriResult<DownloadDirInfo | null>("pick_download_dir");
+    if (!res.ok) {
+      flashStatus(res.error || "Không chọn được thư mục tải");
+      return;
+    }
+    if (res.value) {
+      setDownloadDirInfo(res.value);
+      flashStatus(`📥 File tải sẽ lưu vào ${res.value.effective}`);
+    }
+  };
+
+  const resetDownloadDir = async () => {
+    const res = await callTauriResult<DownloadDirInfo>("reset_download_dir");
+    if (res.ok && res.value) {
+      setDownloadDirInfo(res.value);
+      flashStatus(`📥 Đã đặt lại thư mục tải: ${res.value.effective}`);
+    } else {
+      flashStatus(res.error || "Không đặt lại được thư mục tải");
+    }
+  };
+
+  const openDownloadDir = async () => {
+    const dir = await callTauri<string>("open_download_dir");
+    flashStatus(dir ? `📂 Đã mở ${dir}` : "Không mở được thư mục tải");
   };
 
   const enableAllNotifications = () => {
@@ -3819,6 +3862,29 @@ export default function App() {
                 Phiên đăng nhập của từng tài khoản nằm trong thư mục{" "}
                 <code>chat_profiles/&lt;nền tảng&gt;/&lt;mã tài khoản&gt;</code>.
               </p>
+              <div style={{ margin: "0 0 12px", padding: "10px", border: "1px solid #334155", borderRadius: 8 }}>
+                <div style={{ fontSize: 12.5, color: "var(--bch-text-soft)", fontWeight: 600, marginBottom: 6 }}>
+                  📥 Thư mục tải file
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--bch-muted)", lineHeight: 1.45, marginBottom: 8, wordBreak: "break-all" }}>
+                  {downloadDirInfo?.effective || "Đang đọc thư mục tải..."}
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="bch-btn" onClick={chooseDownloadDir}>
+                    Chọn thư mục…
+                  </button>
+                  <button type="button" className="bch-btn" onClick={resetDownloadDir}>
+                    Dùng Downloads mặc định
+                  </button>
+                  <button type="button" className="bch-btn" onClick={openDownloadDir}>
+                    Mở thư mục
+                  </button>
+                </div>
+                <p style={{ margin: "7px 0 0", fontSize: 11, color: "var(--bch-muted)", lineHeight: 1.45 }}>
+                  Dù chọn thư mục nào, file vẫn được gom trong thư mục con{" "}
+                  <code>Henry Chat Pro/&lt;nền tảng&gt;/&lt;tài khoản&gt;</code> và tự đổi tên khi bị trùng.
+                </p>
+              </div>
               <div className="bch-form-group">
                 <label className="bch-label">Số khung chat giữ chạy đồng thời</label>
                 <select

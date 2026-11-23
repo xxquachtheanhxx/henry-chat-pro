@@ -10,14 +10,20 @@
 //! đã được loại bỏ: đó là hướng đi không khả thi và không còn thuộc phạm vi sản phẩm.
 
 mod bridge;
+mod download_utils;
 mod lan;
 mod net;
 
+use download_utils::{
+    create_download_dirs, profile_dir_component, release_download_reservation, reserve_download_path,
+    sanitize_download_name, sanitize_path_component,
+};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use tauri::{
@@ -96,6 +102,8 @@ pub struct WorkspaceState {
     pub sleep_hidden_profiles: Mutex<bool>,
     /// label cửa sổ chat -> profile_id
     pub label_profile: Mutex<HashMap<String, String>>,
+    /// Đường dẫn file tải đang được WebView2 giữ chỗ để không ghi đè nhau.
+    pub reserved_downloads: Mutex<HashSet<PathBuf>>,
 }
 
 impl WorkspaceState {
@@ -118,6 +126,7 @@ impl WorkspaceState {
             privacy_mode: Mutex::new((false, false)),
             sleep_hidden_profiles: Mutex::new(false),
             label_profile: Mutex::new(HashMap::new()),
+            reserved_downloads: Mutex::new(HashSet::new()),
         }
     }
 
@@ -1536,6 +1545,251 @@ fn make_window_label(platform: &str, profile_id: &str) -> String {
     format!("chat_{}_{}", clean_plat, clean_id)
 }
 
+const APP_DOWNLOAD_FOLDER: &str = "Henry Chat Pro";
+static CUSTOM_DOWNLOAD_DIR: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+#[derive(Debug, Serialize, Deserialize)]
+struct DownloadSettingsFile {
+    #[serde(default)]
+    custom_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DownloadDirInfo {
+    /// Thư mục gốc do người dùng chọn; bằng Downloads khi đang dùng mặc định.
+    base: String,
+    /// Thư mục thật sự nhận file (`<base>/Henry Chat Pro`).
+    effective: String,
+}
+
+fn custom_download_dir() -> &'static Mutex<Option<PathBuf>> {
+    CUSTOM_DOWNLOAD_DIR.get_or_init(|| Mutex::new(None))
+}
+
+fn download_settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("download_settings.json"))
+}
+
+fn load_download_dir_setting(app: &AppHandle) {
+    let Ok(path) = download_settings_path(app) else { return };
+    let Ok(raw) = fs::read_to_string(path) else { return };
+    let Ok(parsed) = serde_json::from_str::<DownloadSettingsFile>(&raw) else {
+        return;
+    };
+    if let Ok(mut guard) = custom_download_dir().lock() {
+        *guard = parsed
+            .custom_dir
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute());
+    }
+}
+
+fn save_download_dir_setting(app: &AppHandle) -> Result<(), String> {
+    let path = download_settings_path(app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let custom_dir = custom_download_dir()
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|p| p.to_string_lossy().to_string()));
+    let payload = DownloadSettingsFile { custom_dir };
+    fs::write(
+        &path,
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn default_download_base(app: &AppHandle) -> PathBuf {
+    if let Ok(dir) = app.path().download_dir() {
+        return dir;
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        return PathBuf::from(profile).join("Downloads");
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join("Downloads");
+    }
+    app.path()
+        .app_local_data_dir()
+        .map(|p| p.join("Downloads"))
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn download_base_dir(app: &AppHandle) -> PathBuf {
+    custom_download_dir()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| default_download_base(app))
+}
+
+fn app_download_dir_path(app: &AppHandle) -> PathBuf {
+    let base = download_base_dir(app);
+    let already_app_dir = base
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case(APP_DOWNLOAD_FOLDER))
+        .unwrap_or(false);
+    if already_app_dir {
+        base
+    } else {
+        base.join(APP_DOWNLOAD_FOLDER)
+    }
+}
+
+/// Gốc chứa mọi file tải của app. Nếu người dùng đã chọn đúng thư mục
+/// `Henry Chat Pro` thì dùng trực tiếp, còn lại tự thêm thư mục con này.
+pub(crate) fn app_download_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app_download_dir_path(app);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn resolve_profile_download_path(
+    app: &AppHandle,
+    state: &WorkspaceState,
+    platform: &str,
+    profile_dir_name: &str,
+    suggested_name: &str,
+) -> Result<PathBuf, String> {
+    let dir = app_download_dir(app)?
+        .join(sanitize_path_component(platform, "platform"))
+        .join(sanitize_path_component(profile_dir_name, "profile"));
+    create_download_dirs(&dir)?;
+    reserve_download_path(&state.reserved_downloads, &dir, suggested_name)
+}
+
+/// Gắn `DownloadStarting` cho WebView2 của từng profile để tải thẳng về
+/// `Downloads/Henry Chat Pro` hoặc `<thư mục đã chọn>/Henry Chat Pro`.
+#[cfg(target_os = "windows")]
+fn attach_download_handler(
+    win: &tauri::WebviewWindow,
+    app: AppHandle,
+    state: Arc<WorkspaceState>,
+    platform: String,
+    profile_name: String,
+    profile_id: String,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
+    };
+    use webview2_com::{take_pwstr, DownloadStartingEventHandler, StateChangedEventHandler};
+    use windows::core::{HSTRING, Interface, PWSTR};
+
+    let _ = win.with_webview(move |pw| unsafe {
+        let controller = pw.controller();
+        let Ok(core) = controller.CoreWebView2() else {
+            eprintln!("[downloads] CoreWebView2 chưa sẵn sàng");
+            return;
+        };
+        let Ok(webview4) = core.cast::<ICoreWebView2_4>() else {
+            eprintln!("[downloads] runtime WebView2 chưa hỗ trợ ICoreWebView2_4");
+            return;
+        };
+
+        let app_c = app.clone();
+        let state_c = Arc::clone(&state);
+        let platform_c = platform.clone();
+        let profile_c = profile_dir_component(&profile_name, &profile_id);
+        let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+
+            let suggested = {
+                let mut raw = PWSTR::null();
+                if args.ResultFilePath(&mut raw).is_ok() && !raw.is_null() {
+                    take_pwstr(raw)
+                } else {
+                    String::new()
+                }
+            };
+            let file_name = if suggested.trim().is_empty() {
+                "download.bin".to_string()
+            } else {
+                sanitize_download_name(&suggested)
+            };
+
+            let target = match resolve_profile_download_path(
+                &app_c,
+                &state_c,
+                &platform_c,
+                &profile_c,
+                &file_name,
+            ) {
+                Ok(path) => path,
+                Err(err) => {
+                    eprintln!("[downloads] không chọn được đích lưu: {err}");
+                    let _ = args.SetCancel(true);
+                    return Ok(());
+                }
+            };
+
+            // Nhả đường dẫn khỏi danh sách giữ chỗ khi download kết thúc
+            // để lần sau có thể tái sử dụng tên nếu file đã bị xoá.
+            let mut release_on_done = false;
+            if let Ok(download) = args.DownloadOperation() {
+                let state_for_done = Arc::clone(&state_c);
+                let target_for_done = target.clone();
+                let done_handler = StateChangedEventHandler::create(Box::new(
+                    move |download_op, _| {
+                        let Some(download_op) = download_op else { return Ok(()) };
+                        let mut status = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                        download_op.State(&mut status)?;
+                        if status != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                            release_download_reservation(
+                                &state_for_done.reserved_downloads,
+                                &target_for_done,
+                            );
+                        }
+                        Ok(())
+                    },
+                ));
+                let mut state_token = 0i64;
+                release_on_done = download
+                    .add_StateChanged(&done_handler, &mut state_token)
+                    .is_ok();
+            }
+
+            let path = HSTRING::from(target.as_path());
+            if let Err(err) = args.SetResultFilePath(&path) {
+                release_download_reservation(&state_c.reserved_downloads, &target);
+                return Err(err);
+            }
+            if let Err(err) = args.SetHandled(true) {
+                if args.SetCancel(true).is_ok() {
+                    release_download_reservation(&state_c.reserved_downloads, &target);
+                }
+                return Err(err);
+            }
+            if !release_on_done {
+                eprintln!("[downloads] không theo dõi được trạng thái; giữ reservation tới khi app thoát");
+            }
+            Ok(())
+        }));
+
+        let mut token = 0i64;
+        if let Err(err) = webview4.add_DownloadStarting(&handler, &mut token) {
+            eprintln!("[downloads] không gắn được DownloadStarting: {err}");
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn attach_download_handler(
+    _win: &tauri::WebviewWindow,
+    _app: AppHandle,
+    _state: Arc<WorkspaceState>,
+    _platform: String,
+    _profile_name: String,
+    _profile_id: String,
+) {
+}
+
 /// Ẩn triệt để cửa sổ WebView con ở cấp cửa sổ ngoài (Tauri Window + Win32 HWND).
 /// Không dùng `as_ref().hide()` vì có thể làm WebView2 đóng băng requestAnimationFrame của trang.
 /// Đặt chế độ tiết kiệm cho WebView2 của một tài khoản.
@@ -2073,6 +2327,14 @@ async fn switch_active_chat_account(
             &built_win,
             app.clone(),
             script_platform.to_string(),
+            profile_id.clone(),
+        );
+        attach_download_handler(
+            &built_win,
+            app.clone(),
+            Arc::clone(state.inner()),
+            script_platform.to_string(),
+            display_name.clone(),
             profile_id.clone(),
         );
 
@@ -2677,6 +2939,91 @@ async fn set_profile_notifications_enabled(
     Ok(())
 }
 
+/// Thông tin thư mục tải hiện tại để hiển thị trong Cài đặt.
+#[tauri::command]
+async fn get_download_dir(app: AppHandle) -> Result<DownloadDirInfo, String> {
+    let base = download_base_dir(&app);
+    let effective = app_download_dir_path(&app);
+    Ok(DownloadDirInfo {
+        base: base.to_string_lossy().to_string(),
+        effective: effective.to_string_lossy().to_string(),
+    })
+}
+
+/// Mở hộp thoại chọn thư mục gốc. File thực tế vẫn nằm trong
+/// thư mục con `Henry Chat Pro` bên dưới thư mục đã chọn.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+async fn pick_download_dir(app: AppHandle) -> Result<Option<DownloadDirInfo>, String> {
+    let initial = download_base_dir(&app);
+    let parent = app.get_webview_window("main");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_directory(&initial);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.set_parent(parent);
+        }
+        dialog.pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(dir) = picked else {
+        return Ok(None);
+    };
+
+    let previous = custom_download_dir().lock().ok().and_then(|g| g.clone());
+    if let Ok(mut guard) = custom_download_dir().lock() {
+        *guard = Some(dir);
+    }
+    if let Err(err) = app_download_dir(&app).and_then(|_| save_download_dir_setting(&app)) {
+        if let Ok(mut guard) = custom_download_dir().lock() {
+            *guard = previous;
+        }
+        return Err(err);
+    }
+    Ok(Some(get_download_dir(app).await?))
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+async fn pick_download_dir(_app: AppHandle) -> Result<Option<DownloadDirInfo>, String> {
+    Err("Chọn thư mục tải hiện chỉ hỗ trợ trên Windows".to_string())
+}
+
+/// Quay về mặc định `<Downloads>/Henry Chat Pro`.
+#[tauri::command]
+async fn reset_download_dir(app: AppHandle) -> Result<DownloadDirInfo, String> {
+    let previous = custom_download_dir().lock().ok().and_then(|g| g.clone());
+    if let Ok(mut guard) = custom_download_dir().lock() {
+        *guard = None;
+    }
+    if let Err(err) = app_download_dir(&app).and_then(|_| save_download_dir_setting(&app)) {
+        if let Ok(mut guard) = custom_download_dir().lock() {
+            *guard = previous;
+        }
+        return Err(err);
+    }
+    get_download_dir(app).await
+}
+
+#[tauri::command]
+async fn open_download_dir(app: AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let dir = app_download_dir(&app)?;
+        std::process::Command::new("explorer")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(dir.to_string_lossy().to_string());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err("Chỉ hỗ trợ mở thư mục trên Windows".to_string())
+    }
+}
+
 #[tauri::command]
 async fn open_app_data_folder(app: AppHandle) -> Result<String, String> {
     if let Ok(dir) = app.path().app_local_data_dir() {
@@ -2996,6 +3343,7 @@ pub fn run() {
         .manage(Arc::clone(&workspace))
         .manage(Arc::clone(&lan_state))
         .setup(move |app| {
+            load_download_dir_setting(app.handle());
             if let Ok(mut guard) = state_for_setup.app_handle.lock() {
                 *guard = Some(app.handle().clone());
             }
@@ -3166,6 +3514,10 @@ pub fn run() {
             set_max_live_webviews,
             set_sleep_hidden_profiles,
             set_profile_notifications_enabled,
+            get_download_dir,
+            pick_download_dir,
+            reset_download_dir,
+            open_download_dir,
             open_app_data_folder,
             list_profile_dirs,
             send_chat_message,

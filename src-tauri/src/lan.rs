@@ -221,7 +221,7 @@ fn handle_conn(app: AppHandle, stream: TcpStream, state: Arc<LanState>) {
         if size == 0 || size > MAX_FILE_BYTES {
             return reply(&stream, "ERR size");
         }
-        let dir = download_dir();
+        let dir = download_dir(&app);
         let _ = std::fs::create_dir_all(&dir);
         let seq = PART_SEQ.fetch_add(1, Ordering::SeqCst);
         let part = dir.join(format!(".henry-lan-{at}-{seq}.part"));
@@ -362,14 +362,17 @@ fn reserve_unique_path(dir: &PathBuf, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn download_dir() -> PathBuf {
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        return PathBuf::from(profile).join("Downloads");
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join("Downloads");
-    }
-    PathBuf::from(".")
+fn download_dir(app: &AppHandle) -> PathBuf {
+    crate::app_download_dir(app)
+        .map(|d| d.join("LAN"))
+        .unwrap_or_else(|_| {
+            let base = std::env::var("USERPROFILE")
+                .map(PathBuf::from)
+                .or_else(|_| std::env::var("HOME").map(PathBuf::from))
+                .map(|p| p.join("Downloads"))
+                .unwrap_or_else(|_| PathBuf::from("."));
+            base.join("Henry Chat Pro").join("LAN")
+        })
 }
 
 fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
