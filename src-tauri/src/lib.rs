@@ -2109,6 +2109,48 @@ async fn switch_active_chat_account(
     Ok("switched".to_string())
 }
 
+/// Danh sách profile có WebView đang tồn tại (kể cả đang ẩn/chạy nền).
+#[tauri::command]
+async fn list_running_chat_profiles(
+    app: AppHandle,
+    state: State<'_, Arc<WorkspaceState>>,
+) -> Result<Vec<String>, String> {
+    let active_label = state
+        .active_chat_label
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or(None);
+    let last_used = state
+        .last_used
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default();
+    let profile_by_label = state
+        .label_profile
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default();
+
+    let mut rows: Vec<(u64, String)> = app
+        .webview_windows()
+        .keys()
+        .filter(|label| label.starts_with("chat_"))
+        .filter_map(|label| {
+            profile_by_label.get(label).map(|profile_id| {
+                let score = if active_label.as_deref() == Some(label.as_str()) {
+                    u64::MAX
+                } else {
+                    last_used.get(label).copied().unwrap_or(0)
+                };
+                (score, profile_id.clone())
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.dedup_by(|a, b| a.1 == b.1);
+    Ok(rows.into_iter().map(|(_, profile_id)| profile_id).collect())
+}
+
 #[tauri::command]
 async fn open_chat_window(
     app: AppHandle,
@@ -3111,6 +3153,7 @@ pub fn run() {
             set_sidebar_width,
             set_chat_insets,
             switch_active_chat_account,
+            list_running_chat_profiles,
             open_chat_window,
             toggle_chat_window,
             set_modal_overlay_mode,

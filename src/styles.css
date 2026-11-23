@@ -2387,6 +2387,121 @@ html[data-theme] .bch-status-banner {
   font-weight: 700;
   letter-spacing: -0.02em;
 }
+.bch-rail-entity > span:first-child {
+  font-size: 10px;
+}
+.bch-rail-entity-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  background: var(--bch-panel);
+  border: 1px solid var(--bch-border-soft);
+  color: var(--bch-muted);
+  font-size: 9px;
+  font-weight: 800;
+}
+.bch-rail-flyout-pin-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bch-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.bch-rail-flyout-pin-btn:hover {
+  background: var(--bch-hover);
+  color: var(--bch-text);
+}
+.bch-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.bch-chip-pin {
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bch-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.bch-chip-pin:hover,
+.bch-chip-pin.active {
+  background: var(--bch-hover);
+  border-color: var(--bch-border-soft);
+  color: var(--bch-text);
+}
+.bch-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 2px;
+}
+.bch-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--bch-text-soft);
+  text-align: left;
+  cursor: pointer;
+}
+.bch-recent-item:hover,
+.bch-recent-item.active {
+  background: var(--bch-hover);
+  color: var(--bch-text);
+}
+.bch-recent-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+}
+.bch-recent-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bch-recent-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bch-recent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+}
+.bch-recent-sub,
+.bch-recent-count {
+  color: var(--bch-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
 .bch-rail-pin-badge {
   position: absolute;
   top: -4px;

@@ -18,6 +18,7 @@ export interface PlatformItem {
   color: string;
   badge: string;
   isBuiltIn?: boolean;
+  pinned?: boolean;
 }
 
 export interface ProxyConfig {
@@ -53,6 +54,7 @@ export interface UserGroup {
   id: string;
   name: string;
   color: string;
+  pinned?: boolean;
   createdAt: number;
 }
 
@@ -209,6 +211,7 @@ const LS_SELECTED = "bch_pro_selected_account_v1";
 const LS_DELETED = "bch_pro_deleted_profiles_v1";
 const LS_NOTIF = "bch_pro_notification_log_v1";
 const LS_LAN_CODE = "bch_pro_lan_pair_code_v1";
+const LS_RECENT = "bch_pro_recent_profiles_v1";
 const MAX_NOTIFICATIONS = 60;
 
 const DEFAULT_PLATFORMS: PlatformItem[] = [
@@ -503,6 +506,10 @@ export default function App() {
     const first = loadJson<AccountProfile[]>(LS_ACCOUNTS, DEFAULT_ACCOUNTS)[0];
     return first?.id || "";
   });
+  const [recentProfileIds, setRecentProfileIds] = useState<string[]>(() =>
+    loadJson<string[]>(LS_RECENT, [])
+  );
+  const [runningProfileIds, setRunningProfileIds] = useState<string[]>([]);
 
   type SidebarFilter =
     | { kind: "all" }
@@ -960,6 +967,18 @@ export default function App() {
     localStorage.setItem(LS_SELECTED, selectedAccountId);
   }, [selectedAccountId]);
 
+  useEffect(() => {
+    saveJson(LS_RECENT, recentProfileIds.slice(0, 8));
+  }, [recentProfileIds]);
+
+  useEffect(() => {
+    if (!selectedAccountId) return;
+    setRecentProfileIds((prev) => [
+      selectedAccountId,
+      ...prev.filter((id) => id !== selectedAccountId),
+    ].slice(0, 8));
+  }, [selectedAccountId]);
+
   // Đồng bộ danh sách profile sang menu khay hệ thống
   useEffect(() => {
     if (!TAURI_READY) return;
@@ -1160,19 +1179,53 @@ export default function App() {
   }, [accounts, sidebarFilter]);
 
   const pinnedAccounts = useMemo(() => accounts.filter((a) => a.pinned), [accounts]);
+  const pinnedPlatforms = useMemo(
+    () => platforms.filter((p) => p.pinned),
+    [platforms]
+  );
+  const pinnedGroups = useMemo(() => groups.filter((g) => g.pinned), [groups]);
+  const recentProfiles = useMemo(
+    () =>
+      recentProfileIds
+        .map((id) => accounts.find((acc) => acc.id === id))
+        .filter((acc): acc is AccountProfile => !!acc)
+        .slice(0, 6),
+    [accounts, recentProfileIds]
+  );
+  const runningBackgroundCount = useMemo(
+    () =>
+      runningProfileIds.filter(
+        (id) => id !== selectedAccountId && accounts.some((acc) => acc.id === id)
+      ).length,
+    [accounts, runningProfileIds, selectedAccountId]
+  );
 
   const selectedAccount = useMemo(
     () => accounts.find((a) => a.id === selectedAccountId) || null,
     [accounts, selectedAccountId]
   );
 
-  // Đảm bảo tài khoản đang chọn luôn nằm trong danh sách đang lọc
+  // Chỉ đổi profile khi profile đang chọn thật sự không còn tồn tại.
+  // Việc đổi bộ lọc nhóm/nền tảng không được tự ý mở sang profile khác.
   useEffect(() => {
-    if (filteredAccounts.length === 0) return;
-    if (!filteredAccounts.some((a) => a.id === selectedAccountId)) {
-      setSelectedAccountId(filteredAccounts[0].id);
-    }
-  }, [filteredAccounts, selectedAccountId]);
+    if (accounts.some((a) => a.id === selectedAccountId)) return;
+    const fallback = filteredAccounts[0]?.id || accounts[0]?.id || "";
+    if (fallback !== selectedAccountId) setSelectedAccountId(fallback);
+  }, [accounts, filteredAccounts, selectedAccountId]);
+
+  const refreshRunningProfiles = useCallback(async () => {
+    const ids = await callTauri<string[]>("list_running_chat_profiles");
+    if (Array.isArray(ids)) setRunningProfileIds(ids);
+  }, []);
+
+  useEffect(() => {
+    if (!TAURI_READY || IS_NOTIF_WINDOW) return;
+    void refreshRunningProfiles();
+    const timer = window.setInterval(() => {
+      void refreshRunningProfiles();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [refreshRunningProfiles]);
 
   /* --------------------------- WebView theo tài khoản --------------------- */
   useEffect(() => {
@@ -1215,9 +1268,10 @@ export default function App() {
       // Phải cộng rail, nếu không WebView sẽ phủ lên 56px cuối sidebar (vùng nút tạo profile).
       sidebarWidth: leftInsetRef.current,
     }).then(() => {
+      void refreshRunningProfiles();
       if (revealAfterSwitch) void callTauri("show_main_window");
     });
-  }, [snapshotRestored, anyModalOpen, switchPayloadKey, flashStatus, webConfigVersion]);
+  }, [snapshotRestored, anyModalOpen, switchPayloadKey, flashStatus, webConfigVersion, refreshRunningProfiles]);
 
   /* --------------------- Lắng nghe sự kiện từ WebView --------------------- */
   const accountsRef = useRef(accounts);
@@ -1727,6 +1781,18 @@ export default function App() {
     );
   };
 
+  const togglePlatformPin = (plat: PlatformItem) => {
+    setPlatforms((prev) =>
+      prev.map((p) => (p.id === plat.id ? { ...p, pinned: !p.pinned } : p))
+    );
+  };
+
+  const toggleGroupPin = (group: UserGroup) => {
+    setGroups((prev) =>
+      prev.map((g) => (g.id === group.id ? { ...g, pinned: !g.pinned } : g))
+    );
+  };
+
   const reorderProfiles = (fromId: string, toId: string) => {
     if (fromId === toId) return;
     const list = filteredAccounts;
@@ -1839,12 +1905,14 @@ export default function App() {
       return next;
     });
     setAlertToasts((prev) => prev.filter((t) => t.profileId !== target.id));
+    setRecentProfileIds((prev) => prev.filter((id) => id !== target.id));
     setDeleteTarget(null);
 
     const res = await callTauriResult("delete_chat_profile_completely", {
       platform: target.platformId,
       profileId: target.id,
     });
+    void refreshRunningProfiles();
 
     if (selectedAccountId === target.id) {
       setSelectedAccountId(remaining[0]?.id || "");
@@ -2081,8 +2149,8 @@ export default function App() {
           >
             💬
           </button>
-          {pinnedAccounts.length > 0 && (
-            <div className="bch-rail-pinned" aria-label="Profile đã ghim">
+          {(pinnedAccounts.length > 0 || pinnedPlatforms.length > 0 || pinnedGroups.length > 0) && (
+            <div className="bch-rail-pinned" aria-label="Mục đã ghim">
               {pinnedAccounts.map((acc) => {
                 const plat = getPlatform(acc.platformId);
                 const unread = profileAlerts[acc.id]?.unreadCount || 0;
@@ -2099,28 +2167,11 @@ export default function App() {
                     key={acc.id}
                     type="button"
                     className={`bch-rail-pin ${selectedAccountId === acc.id ? "active" : ""} ${pinAlertClass}`}
-                    title={`${acc.name} • ${plat.name}\nChuột phải: chỉnh sửa`}
-                    onClick={(e) => {
-                      const siblings = accounts.filter((a) => a.platformId === acc.platformId);
-                      // Nền tảng chỉ có 1 tài khoản: mở thẳng. Nhiều tài khoản: mở danh sách để chọn.
-                      if (siblings.length <= 1) {
-                        setRailGroupMenu(null);
-                        setPanelPeek(false);
-                        selectAccount(acc);
-                        return;
-                      }
-                      closeAllModals();
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const maxTop = Math.max(10, window.innerHeight - 130 - siblings.length * 38);
-                      setRailGroupMenu((prev) =>
-                        prev && prev.kind === "platform" && prev.id === acc.platformId
-                          ? null
-                          : {
-                              kind: "platform",
-                              id: acc.platformId,
-                              top: Math.max(10, Math.min(rect.top - 8, maxTop)),
-                            }
-                      );
+                    title={`${acc.name} • ${plat.name}\nBấm: mở profile • Chuột phải: chỉnh sửa`}
+                    onClick={() => {
+                      setRailGroupMenu(null);
+                      setPanelPeek(false);
+                      selectAccount(acc);
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -2142,38 +2193,77 @@ export default function App() {
                   </button>
                 );
               })}
-            </div>
-          )}
-          {groups.length > 0 && (
-            <div className="bch-rail-groups">
-              {groups.map((g) => {
-                const active = sidebarFilter.kind === "group" && sidebarFilter.id === g.id;
+              {pinnedPlatforms.map((plat) => {
+                const members = accounts.filter((a) => a.platformId === plat.id);
+                const active =
+                  (sidebarFilter.kind === "platform" && sidebarFilter.id === plat.id) ||
+                  (railGroupMenu?.kind === "platform" && railGroupMenu.id === plat.id);
+                return (
+                  <button
+                    key={plat.id}
+                    type="button"
+                    className={`bch-rail-pin bch-rail-entity ${active ? "active" : ""}`}
+                    title={`${plat.name} (${members.length})\nBấm: chọn profile • Chuột phải: bỏ ghim`}
+                    onClick={(e) => {
+                      const alreadyOpen =
+                        railGroupMenu?.kind === "platform" && railGroupMenu.id === plat.id;
+                      closeAllModals();
+                      setSidebarFilter({ kind: "platform", id: plat.id });
+                      setPanelPeek(false);
+                      if (alreadyOpen || members.length === 0) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const maxTop = Math.max(10, window.innerHeight - 130 - members.length * 38);
+                      setRailGroupMenu({
+                        kind: "platform",
+                        id: plat.id,
+                        top: Math.max(10, Math.min(rect.top - 8, maxTop)),
+                      });
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      togglePlatformPin(plat);
+                    }}
+                  >
+                    <span style={{ backgroundColor: plat.color }}>{plat.badge}</span>
+                    <span className="bch-rail-entity-count">{members.length}</span>
+                  </button>
+                );
+              })}
+              {pinnedGroups.map((g) => {
                 const members = accounts.filter((a) => (a.groupIds || []).includes(g.id));
+                const active =
+                  (sidebarFilter.kind === "group" && sidebarFilter.id === g.id) ||
+                  (railGroupMenu?.kind === "group" && railGroupMenu.id === g.id);
                 return (
                   <button
                     key={g.id}
                     type="button"
-                    className={`bch-rail-btn bch-rail-group-btn ${active ? "active" : ""}`}
-                    title={`Nhóm ${g.name} (${members.length})\nBấm để xem profile trong nhóm`}
+                    className={`bch-rail-pin bch-rail-entity ${active ? "active" : ""}`}
+                    title={`Nhóm ${g.name} (${members.length})\nBấm: chọn profile • Chuột phải: bỏ ghim`}
                     onClick={(e) => {
+                      const alreadyOpen =
+                        railGroupMenu?.kind === "group" && railGroupMenu.id === g.id;
                       closeAllModals();
                       setSidebarFilter({ kind: "group", id: g.id });
-                      // Mở bảng chọn profile ngay cạnh thanh điều hướng.
+                      setPanelPeek(false);
+                      if (alreadyOpen || members.length === 0) return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       const maxTop = Math.max(10, window.innerHeight - 130 - members.length * 38);
-                      setRailGroupMenu((prev) =>
-                        prev && prev.kind === "group" && prev.id === g.id
-                          ? null
-                          : { kind: "group", id: g.id, top: Math.max(10, Math.min(rect.top - 8, maxTop)) }
-                      );
+                      setRailGroupMenu({
+                        kind: "group",
+                        id: g.id,
+                        top: Math.max(10, Math.min(rect.top - 8, maxTop)),
+                      });
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      toggleGroupPin(g);
                     }}
                   >
-                    <span
-                      className="bch-rail-group-avatar"
-                      style={{ backgroundColor: g.color }}
-                    >
+                    <span style={{ backgroundColor: g.color }}>
                       {g.name.charAt(0).toUpperCase()}
                     </span>
+                    <span className="bch-rail-entity-count">{members.length}</span>
                   </button>
                 );
               })}
@@ -2205,6 +2295,18 @@ export default function App() {
                     <span className="bch-rail-flyout-count">{members.length}</span>
                     <button
                       type="button"
+                      className="bch-rail-flyout-pin-btn"
+                      title={group.pinned ? "Bỏ ghim khỏi thanh điều hướng" : "Ghim lên thanh điều hướng"}
+                      onClick={() =>
+                        isPlatformMenu
+                          ? togglePlatformPin(group as PlatformItem)
+                          : toggleGroupPin(group as UserGroup)
+                      }
+                    >
+                      {group.pinned ? "📍" : "📌"}
+                    </button>
+                    <button
+                      type="button"
                       className="bch-toast-close"
                       onClick={() => setRailGroupMenu(null)}
                     >
@@ -2214,7 +2316,9 @@ export default function App() {
                   <div className="bch-rail-flyout-list">
                     {members.length === 0 && (
                       <div className="bch-rail-flyout-empty">
-                        Nhóm chưa có profile. Bấm ✎ Sửa trên thẻ tài khoản để thêm vào nhóm.
+                        {isPlatformMenu
+                          ? "Nền tảng chưa có profile."
+                          : "Nhóm chưa có profile. Bấm ✎ Sửa trên thẻ tài khoản để thêm vào nhóm."}
                       </div>
                     )}
                     {members.map((acc) => {
@@ -2435,6 +2539,59 @@ export default function App() {
               </div>
             )}
 
+            {recentProfiles.length > 0 && (
+              <div className="bch-plat-section bch-recent-section">
+                <div className="bch-section-top">
+                  <span className="bch-section-label">Dùng gần đây</span>
+                  <span className="bch-recent-count">
+                    {runningBackgroundCount > 0 ? `${runningBackgroundCount} đang chạy nền` : "—"}
+                  </span>
+                </div>
+                <div className="bch-recent-list">
+                  {recentProfiles.map((acc) => {
+                    const plat = getPlatform(acc.platformId);
+                    const isSelected = selectedAccountId === acc.id;
+                    const isRunning = runningProfileIds.includes(acc.id);
+                    const unread = profileAlerts[acc.id]?.unreadCount || 0;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        className={`bch-recent-item ${isSelected ? "active" : ""}`}
+                        title={`${acc.name} • ${plat.name}`}
+                        onClick={() => {
+                          setPanelPeek(false);
+                          selectAccount(acc);
+                        }}
+                      >
+                        <span
+                          className="bch-recent-avatar"
+                          style={{ backgroundColor: acc.avatarDataUrl ? "transparent" : plat.color }}
+                        >
+                          {acc.avatarDataUrl ? (
+                            <img src={acc.avatarDataUrl} alt={acc.name} />
+                          ) : (
+                            profileInitials(acc.name)
+                          )}
+                        </span>
+                        <span className="bch-recent-meta">
+                          <span className="bch-recent-name">{acc.name}</span>
+                          <span className="bch-recent-sub">
+                            {isSelected ? "Đang mở" : isRunning ? "Chạy nền" : "Gần đây"}
+                          </span>
+                        </span>
+                        {unread > 0 && (
+                          <span className="bch-rail-flyout-badge">
+                            {unread > 99 ? "99+" : unread}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="bch-plat-section">
               <div className="bch-section-top">
                 <span className="bch-section-label">
@@ -2461,26 +2618,35 @@ export default function App() {
                   Tất cả ({accounts.length})
                 </button>
                 {platforms.map((plat) => (
-                  <button
-                    type="button"
-                    key={plat.id}
-                    className={`bch-chip ${
-                      sidebarFilter.kind === "platform" && sidebarFilter.id === plat.id ? "active" : ""
-                    }`}
-                    onClick={() => setSidebarFilter({ kind: "platform", id: plat.id })}
-                    title={`${plat.name} — ${plat.url}`}
-                  >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 999,
-                        backgroundColor: plat.color,
-                        display: "inline-block",
-                      }}
-                    />
-                    {plat.name} ({accounts.filter((a) => a.platformId === plat.id).length})
-                  </button>
+                  <span className="bch-chip-wrap" key={plat.id}>
+                    <button
+                      type="button"
+                      className={`bch-chip ${
+                        sidebarFilter.kind === "platform" && sidebarFilter.id === plat.id ? "active" : ""
+                      }`}
+                      onClick={() => setSidebarFilter({ kind: "platform", id: plat.id })}
+                      title={`${plat.name} — ${plat.url}`}
+                    >
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 999,
+                          backgroundColor: plat.color,
+                          display: "inline-block",
+                        }}
+                      />
+                      {plat.name} ({accounts.filter((a) => a.platformId === plat.id).length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`bch-chip-pin ${plat.pinned ? "active" : ""}`}
+                      title={plat.pinned ? "Bỏ ghim nền tảng" : "Ghim nền tảng lên thanh điều hướng"}
+                      onClick={() => togglePlatformPin(plat)}
+                    >
+                      {plat.pinned ? "📍" : "📌"}
+                    </button>
+                  </span>
                 ))}
               </div>
 
@@ -3760,6 +3926,15 @@ export default function App() {
                     </span>
                   </span>
                   <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`bch-btn ${g.pinned ? "bch-btn-primary" : ""}`}
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      title={g.pinned ? "Bỏ ghim nhóm" : "Ghim nhóm lên thanh điều hướng"}
+                      onClick={() => toggleGroupPin(g)}
+                    >
+                      {g.pinned ? "📍" : "📌"}
+                    </button>
                     <button
                       type="button"
                       className="bch-btn"
