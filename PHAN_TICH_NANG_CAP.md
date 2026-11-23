@@ -403,6 +403,8 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 - Henry đã xác nhận: bấm icon tài khoản ghim trên thanh bên hoạt động tốt (không đổi hành vi này nếu không cần).
 - Henry báo: mở lại app từ khay "chưa hoạt động hoàn toàn", khung chat chỉ hiện khi chọn profile khác. Đã thêm vẽ lại nhiều lần sau khi hiện cửa sổ (PR #7) nhưng chưa hết lỗi; đọc code cho thấy WebView2 con có thể vẫn ở trạng thái suspend/ẩn sau khi main window restore. Đã thêm đánh thức `set_webview_power(..., suspended=false, invisible=false)`, reset bounds và repaint lặp lại sau 150ms/450ms/1200ms; **đang chờ Henry xác nhận trên bản release mới**.
 - Henry báo: "app bị treo bảng thông báo" (xem commit `15e43be` ở trên); bản release mới đã build/mở nhưng **chưa được Henry xác nhận**.
+- Henry yêu cầu thêm: click ra ngoài thì ẩn trung tâm thông báo; double-click icon khay mở app; khi mở lại app thì hiện lại khung chat của profile dùng lần cuối. Đã sửa: cửa sổ `notif` tự ẩn khi mất focus và không còn đặt `modal_overlay_open`, double-click trái trên icon khay gọi `reveal_main_window`, `selectedAccountId` được lưu/khôi phục trong `workspace_snapshot.json`, và sau lệnh tạo WebView đầu tiên app gọi lại `show_main_window`.
+- Đã kiểm tra nhanh trên Windows bằng cách khởi động lại release: cửa sổ chính hiện lại và WebView con của profile đang chọn xuất hiện; **vẫn cần Henry xác nhận thao tác tay với khay/thông báo**.
 - **Chưa thử trên Windows:** thông báo tin nhắn mới, cuộc gọi đến và nghe/gọi, trả lời nhanh từ cửa sổ thông báo, thoát hẳn khi tắt "thu xuống khay", privacy mode sau khi tải lại, xoá tài khoản, đo RAM/CPU trước và sau.
 
 ### 10.4. Việc còn lại (theo thứ tự đề xuất)
