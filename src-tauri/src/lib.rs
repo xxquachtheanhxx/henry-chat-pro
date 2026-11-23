@@ -2967,17 +2967,29 @@ pub fn run() {
             }
             let state_for_tray = Arc::clone(&state_for_setup);
             let state_for_menu = Arc::clone(&state_for_setup);
+            let state_for_click = Arc::clone(&state_for_setup);
             let app_for_tray = app.handle().clone();
             let tray = tray_builder
                 .show_menu_on_left_click(false)
-                .on_tray_icon_event(|tray, event| {
-                    if let tauri::tray::TrayIconEvent::Click {
-                        button: tauri::tray::MouseButton::Left,
-                        button_state: tauri::tray::MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let _ = show_notification_window(tray.app_handle());
+                .on_tray_icon_event(move |tray, event| {
+                    match event {
+                        tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        } => {
+                            let _ = show_notification_window(tray.app_handle());
+                        }
+                        tauri::tray::TrayIconEvent::DoubleClick {
+                            button: tauri::tray::MouseButton::Left,
+                            ..
+                        } => {
+                            reveal_main_window(tray.app_handle(), &state_for_click);
+                            if let Some(notif) = tray.app_handle().get_webview_window("notif") {
+                                let _ = notif.hide();
+                            }
+                        }
+                        _ => {}
                     }
                 })
                 .on_menu_event(move |app, event| {
@@ -3042,8 +3054,11 @@ pub fn run() {
                     std::thread::sleep(Duration::from_secs(4));
                     if !fallback_win.is_visible().unwrap_or(true) {
                         let _ = fallback_win.show();
-                        let _ = fallback_win.set_focus();
                     }
+                    if fallback_win.is_minimized().unwrap_or(false) {
+                        let _ = fallback_win.unminimize();
+                    }
+                    let _ = fallback_win.set_focus();
                 });
             }
             Ok(())
@@ -3085,6 +3100,10 @@ pub fn run() {
                         }
                     }
                     _ => {}
+                }
+            } else if window.label() == "notif" {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = window.hide();
                 }
             }
         })

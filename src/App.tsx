@@ -1001,14 +1001,17 @@ export default function App() {
 
       let snapAccounts: AccountProfile[] = [];
       let snapPlatforms: PlatformItem[] = [];
+      let snapSelectedId = "";
       if (typeof snapRaw === "string" && snapRaw) {
         try {
           const parsed = JSON.parse(snapRaw) as {
             accounts?: AccountProfile[];
             platforms?: PlatformItem[];
+            selectedAccountId?: string;
           };
           if (Array.isArray(parsed.accounts)) snapAccounts = parsed.accounts;
           if (Array.isArray(parsed.platforms)) snapPlatforms = parsed.platforms;
+          if (typeof parsed.selectedAccountId === "string") snapSelectedId = parsed.selectedAccountId;
         } catch {
           /* bản sao lưu hỏng thì bỏ qua */
         }
@@ -1064,6 +1067,11 @@ export default function App() {
         };
       });
 
+      const finalAccounts = [...baseAccounts, ...recovered];
+      if (snapSelectedId && finalAccounts.some((a) => a.id === snapSelectedId)) {
+        setSelectedAccountId(snapSelectedId);
+      }
+
       const namesChanged = mergedAccounts.some((a, i) => a.name !== accounts[i]?.name);
       if (recovered.length === 0 && !restoredFromBackup && !namesChanged) return;
 
@@ -1080,7 +1088,7 @@ export default function App() {
           badge: id.slice(0, 2).toUpperCase(),
         }));
 
-      setAccounts([...baseAccounts, ...recovered]);
+      setAccounts(finalAccounts);
       setPlatforms([...basePlatforms, ...newPlatforms]);
       flashStatus(
         recovered.length > 0
@@ -1098,9 +1106,9 @@ export default function App() {
   useEffect(() => {
     if (!TAURI_READY || !snapshotRestored) return;
     void callTauri("save_workspace_snapshot", {
-      payload: JSON.stringify({ accounts, platforms, savedAt: Date.now() }),
+      payload: JSON.stringify({ accounts, platforms, selectedAccountId, savedAt: Date.now() }),
     });
-  }, [accounts, platforms, snapshotRestored]);
+  }, [accounts, platforms, selectedAccountId, snapshotRestored]);
 
   // Cảnh báo khi dữ liệu cài đặt đã lưu bị hỏng (loadJson đã tự sao lưu bản gốc).
   useEffect(() => {
@@ -1168,12 +1176,14 @@ export default function App() {
 
   /* --------------------------- WebView theo tài khoản --------------------- */
   useEffect(() => {
+    if (IS_NOTIF_WINDOW) return;
     void callTauri("set_modal_overlay_mode", { open: anyModalOpen });
   }, [anyModalOpen]);
 
   // Vị trí/kích thước khung chat do `set_chat_insets` lo; đổi layout không được gọi lại lệnh chuyển tài khoản.
   const leftInsetRef = useRef(leftInset);
   leftInsetRef.current = leftInset;
+  const startupRevealPendingRef = useRef(true);
   const switchPayloadKey = useMemo(() => {
     if (!selectedAccount) return "";
     return JSON.stringify({
@@ -1186,7 +1196,7 @@ export default function App() {
   }, [selectedAccount, accountUrl]);
 
   useEffect(() => {
-    if (anyModalOpen || !switchPayloadKey) return;
+    if (!snapshotRestored || anyModalOpen || !switchPayloadKey) return;
     const payload = JSON.parse(switchPayloadKey) as {
       platform: string;
       url: string;
@@ -1198,12 +1208,16 @@ export default function App() {
       flashStatus(`⚠️ "${payload.profileName}" chưa có địa chỉ website — bấm ✎ Sửa để thêm URL`);
       return;
     }
+    const revealAfterSwitch = startupRevealPendingRef.current;
+    startupRevealPendingRef.current = false;
     void callTauri("switch_active_chat_account", {
       ...payload,
       // Phải cộng rail, nếu không WebView sẽ phủ lên 56px cuối sidebar (vùng nút tạo profile).
       sidebarWidth: leftInsetRef.current,
+    }).then(() => {
+      if (revealAfterSwitch) void callTauri("show_main_window");
     });
-  }, [anyModalOpen, switchPayloadKey, flashStatus, webConfigVersion]);
+  }, [snapshotRestored, anyModalOpen, switchPayloadKey, flashStatus, webConfigVersion]);
 
   /* --------------------- Lắng nghe sự kiện từ WebView --------------------- */
   const accountsRef = useRef(accounts);
@@ -3779,7 +3793,7 @@ export default function App() {
           className="bch-inbox-overlay"
           style={modalInset}
           onClick={(e) => {
-            if (!IS_NOTIF_WINDOW && e.target === e.currentTarget) closeInboxPanel();
+            if (e.target === e.currentTarget) closeInboxPanel();
           }}
         >
           <div className="bch-inbox-card">
