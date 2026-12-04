@@ -691,7 +691,6 @@ html, body, #root {
   bottom: 0;
   left: 310px;
   background: var(--bch-panel);
-  backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -814,17 +813,6 @@ html, body, #root {
 /* ============================================================================
    NOTIFICATION & INCOMING CALL CENTER + PER-PROFILE BADGES / MUTE TOGGLE
    ============================================================================ */
-@keyframes bchCallPulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
-  }
-  70% {
-    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-  }
-}
 
 .bch-total-unread-pill {
   display: inline-flex;
@@ -843,78 +831,6 @@ html, body, #root {
   box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45);
 }
 
-.bch-notify-panel {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--bch-border);
-  background: var(--bch-panel-2);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 210px;
-  overflow-y: auto;
-}
-
-.bch-call-banner {
-  border-radius: 10px;
-  padding: 8px 10px;
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.92) 0%, var(--bch-panel-2) 100%);
-  border: 1px solid #10b981;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  animation: bchCallPulse 1.6s infinite;
-}
-
-.bch-call-banner-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.bch-call-pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #34d399;
-  flex-shrink: 0;
-  box-shadow: 0 0 8px #34d399;
-}
-
-.bch-toast-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: var(--bch-hover);
-  border: 1px solid rgba(59, 130, 246, 0.45);
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-.bch-toast-row:hover {
-  background: rgba(37, 99, 235, 0.28);
-  border-color: #60a5fa;
-}
-
-.bch-toast-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #93c5fd;
-  margin-bottom: 2px;
-}
-
-.bch-toast-body {
-  font-size: 11px;
-  color: var(--bch-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .bch-toast-close {
   background: none;
   border: none;
@@ -930,29 +846,12 @@ html, body, #root {
   color: #ffffff;
 }
 
-.bch-acc-card.incoming-call {
-  border-color: #10b981 !important;
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.48) 0%, var(--bch-panel-2) 100%) !important;
-  animation: bchCallPulse 1.6s infinite;
-}
-
 .bch-badge-unread {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
   background: #ef4444;
   color: #ffffff;
-  font-size: 10px;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
-.bch-badge-call {
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #10b981;
-  color: #022c22;
   font-size: 10px;
   font-weight: 800;
   flex-shrink: 0;
@@ -1004,11 +903,6 @@ html, body, #root {
 .bch-action-btn.notify-off:hover {
   background: rgba(100, 116, 139, 0.4);
   color: var(--bch-text);
-}
-
-.bch-collapsed-avatar-btn.incoming-call {
-  border-color: #10b981 !important;
-  animation: bchCallPulse 1.5s infinite;
 }
 
 .bch-collapsed-unread-badge {
@@ -1100,154 +994,6 @@ html, body, #root {
   font-weight: 700;
   line-height: 15px;
   text-align: center;
-}
-
-.bch-inbox-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9998;
-  background: rgba(3, 7, 18, 0.55);
-  backdrop-filter: blur(3px);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.bch-inbox-card {
-  width: 440px;
-  max-width: 92vw;
-  height: 100%;
-  background: var(--bch-panel);
-  border-left: 1px solid var(--bch-border);
-  display: flex;
-  flex-direction: column;
-  box-shadow: -12px 0 40px var(--bch-shadow);
-}
-
-.bch-inbox-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 14px 12px;
-  border-bottom: 1px solid var(--bch-border);
-  background: var(--bch-panel-2);
-}
-.bch-inbox-heading {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--bch-text);
-}
-.bch-inbox-sub {
-  margin: 4px 0 0;
-  font-size: 10.5px;
-  color: var(--bch-muted);
-  line-height: 1.45;
-  max-width: 250px;
-}
-
-.bch-inbox-list {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.bch-inbox-empty {
-  margin: 24px 8px;
-  font-size: 12px;
-  color: var(--bch-muted);
-  line-height: 1.6;
-  text-align: center;
-}
-
-.bch-inbox-item {
-  border: 1px solid var(--bch-border);
-  background: var(--bch-panel-2);
-  border-radius: 11px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.bch-inbox-item.is-call {
-  border-color: rgba(16, 185, 129, 0.5);
-  background: rgba(6, 78, 59, 0.28);
-}
-
-.bch-inbox-item-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.bch-inbox-badge {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.bch-inbox-meta {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.bch-inbox-name {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--bch-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bch-inbox-time {
-  font-size: 10px;
-  color: var(--bch-muted);
-  margin-top: 1px;
-}
-.bch-inbox-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #f1f5f9;
-  line-height: 1.4;
-  word-break: break-word;
-}
-.bch-inbox-body {
-  font-size: 11.5px;
-  color: var(--bch-text-soft);
-  line-height: 1.5;
-  word-break: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.bch-inbox-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.bch-inbox-reply {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.bch-inbox-textarea {
-  resize: vertical;
-  min-height: 52px;
-  font-family: inherit;
-}
-.bch-inbox-reply-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
 }
 
 /* ===================== PROFILE: TAB + CẤU HÌNH MẠNG ===================== */
@@ -1345,51 +1091,6 @@ html, body, #root {
 }
 
 /* ---------------- Cửa sổ trung tâm thông báo riêng (label "notif") ---------------- */
-.bch-shell.bch-notif-window .bch-sidebar,
-.bch-shell.bch-notif-window .bch-chat-viewport,
-.bch-shell.bch-notif-window .bch-toast-stack {
-  display: none !important;
-}
-
-.bch-shell.bch-notif-window {
-  background: var(--bch-panel);
-}
-
-.bch-shell.bch-notif-window .bch-inbox-overlay {
-  background: var(--bch-panel);
-  backdrop-filter: none;
-}
-
-.bch-shell.bch-notif-window .bch-inbox-card {
-  width: 100%;
-  max-width: 100%;
-  border-left: none;
-  box-shadow: none;
-}
-
-.bch-shell.bch-notif-window .bch-inbox-head {
-  cursor: move;
-  padding-right: 12px;
-}
-
-.bch-inbox-del {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--bch-muted);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-}
-.bch-inbox-del:hover {
-  background: rgba(239, 68, 68, 0.16);
-  border-color: rgba(239, 68, 68, 0.45);
-  color: #fecaca;
-}
 
 /* ===================== THEME TOKENS (Sáng / Tối / Hệ thống) ===================== */
 :root {
@@ -1461,7 +1162,6 @@ html[data-theme="light"] .bch-chat-viewport {
 html[data-theme="light"] .bch-stage-card,
 html[data-theme="light"] .bch-section-card,
 html[data-theme="light"] .bch-modal-card,
-html[data-theme="light"] .bch-inbox-card,
 html[data-theme="light"] .bch-acc-item,
 html[data-theme="light"] .bch-toast {
   background: #ffffff;
@@ -1471,8 +1171,7 @@ html[data-theme="light"] .bch-toast {
 }
 html[data-theme="light"] .bch-brand-header,
 html[data-theme="light"] .bch-sidebar-footer,
-html[data-theme="light"] .bch-status-banner,
-html[data-theme="light"] .bch-inbox-head {
+html[data-theme="light"] .bch-status-banner {
   background: #ffffff;
   border-color: rgba(20, 20, 20, 0.08);
   color: #141414;
@@ -1506,8 +1205,7 @@ html[data-theme="light"] .bch-btn-danger {
   color: #b91c1c;
 }
 html[data-theme="light"] .bch-input,
-html[data-theme="light"] .bch-select,
-html[data-theme="light"] .bch-inbox-textarea {
+html[data-theme="light"] .bch-select {
   background: #ffffff;
   color: #141414;
   border: 1px solid rgba(20, 20, 20, 0.12);
@@ -1526,16 +1224,6 @@ html[data-theme="light"] .bch-acc-item.selected,
 html[data-theme="light"] .bch-collapsed-icon-btn.selected {
   background: #ececea;
   border-color: rgba(20, 20, 20, 0.12);
-}
-html[data-theme="light"] .bch-inbox-overlay {
-  background: rgba(20, 20, 20, 0.28);
-}
-html[data-theme="light"] .bch-inbox-item {
-  background: #fbfbfa;
-  border-color: rgba(20, 20, 20, 0.08);
-}
-html[data-theme="light"] .bch-inbox-item.is-call {
-  background: #fff8f2;
 }
 html[data-theme="light"] .bch-action-btn {
   background: #ffffff;
@@ -1560,87 +1248,9 @@ html[data-theme="light"] .bch-hamburger-line {
 /* Bo góc mềm hơn theo phong cách tham chiếu */
 .bch-stage-card,
 .bch-section-card,
-.bch-inbox-item,
 .bch-acc-item,
 .bch-modal-card {
   border-radius: 14px;
-}
-
-/* ===================== GỬI FILE / MÁY KHÁC (LAN) ===================== */
-.bch-lan-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 4px 0 0;
-}
-.bch-lan-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.bch-lan-row .bch-input {
-  flex: 1 1 auto;
-}
-.bch-lan-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px dashed var(--bch-border);
-  background: var(--bch-panel-2);
-  color: var(--bch-text-soft);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.bch-lan-file:hover {
-  border-color: var(--bch-accent);
-  color: var(--bch-text);
-}
-.bch-lan-feed {
-  max-height: 260px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 0;
-}
-.bch-lan-item {
-  background: var(--bch-panel-2);
-  border: 1px solid var(--bch-border-soft);
-  border-radius: 12px;
-  padding: 9px 11px;
-  font-size: 12.5px;
-  color: var(--bch-text);
-}
-.bch-lan-item.out {
-  background: var(--bch-hover);
-}
-.bch-lan-item-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--bch-muted);
-  margin-bottom: 4px;
-}
-.bch-lan-item-top strong {
-  color: var(--bch-text);
-}
-.bch-lan-time {
-  margin-left: auto;
-  font-size: 10.5px;
-  color: var(--bch-muted);
-}
-.bch-lan-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.5;
-}
-
-html[data-theme="light"] .bch-shell.bch-notif-window,
-html[data-theme="light"] .bch-shell.bch-notif-window .bch-inbox-overlay {
-  background: #f4f4f2;
 }
 
 /* ===================== BỐ CỤC & KIỂU CHỮ THEO ẢNH THAM CHIẾU ===================== */
@@ -1749,18 +1359,6 @@ body {
 }
 html[data-theme="dark"] .bch-rail-badge {
   background: #2563eb;
-}
-.bch-rail-dot {
-  position: absolute;
-  bottom: 5px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: #22c55e;
-}
-.bch-shell.bch-notif-window .bch-rail {
-  display: none;
 }
 
 /* Light: danh sách tài khoản phẳng như danh sách chat trong ảnh */
@@ -2195,7 +1793,6 @@ html[data-theme] .bch-status-banner {
 .bch-chat-viewport,
 .bch-stage-card,
 .bch-modal-card,
-.bch-inbox-card,
 .bch-btn,
 .bch-input,
 .bch-select,
@@ -2212,7 +1809,6 @@ html[data-theme] .bch-status-banner {
   .bch-chat-viewport,
   .bch-stage-card,
   .bch-modal-card,
-  .bch-inbox-card,
   .bch-btn,
   .bch-input,
   .bch-select,
@@ -2388,6 +1984,66 @@ html[data-theme] .bch-status-banner {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+.bch-rail-entity > span:first-child {
+  font-size: 10px;
+}
+.bch-rail-entity-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  background: var(--bch-panel);
+  border: 1px solid var(--bch-border-soft);
+  color: var(--bch-muted);
+  font-size: 9px;
+  font-weight: 800;
+}
+.bch-rail-flyout-pin-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bch-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.bch-rail-flyout-pin-btn:hover {
+  background: var(--bch-hover);
+  color: var(--bch-text);
+}
+.bch-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.bch-chip-pin {
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bch-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.bch-chip-pin:hover,
+.bch-chip-pin.active {
+  background: var(--bch-hover);
+  border-color: var(--bch-border-soft);
+  color: var(--bch-text);
+}
+.bch-rail-flyout-status {
+  flex: 0 0 auto;
+  color: var(--bch-muted);
+  font-size: 9.5px;
+  font-weight: 700;
 }
 .bch-rail-pin-badge {
   position: absolute;
@@ -2581,4 +2237,163 @@ html[data-theme] .bch-status-banner {
 
 .bch-rail-group-btn.active .bch-rail-group-avatar {
   box-shadow: 0 0 0 2px var(--bch-panel), 0 0 0 3.5px var(--bch-text);
+}
+
+/* Hiệu ứng tin nhắn mới. */
+@keyframes bchMsgPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(59, 130, 246, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+
+.bch-acc-card.new-message {
+  border-color: #3b82f6 !important;
+  background: linear-gradient(135deg, rgba(30, 64, 175, 0.4) 0%, var(--bch-panel-2) 100%) !important;
+  animation: bchMsgPulse 1.6s 5;
+}
+
+.bch-rail-pin.new-message {
+  border-radius: 12px;
+  outline: 2px solid #3b82f6;
+  animation: bchMsgPulse 1.6s 5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bch-acc-card.new-message,
+  .bch-rail-pin.new-message {
+    animation: none;
+  }
+}
+
+/* Lỗi nhập liệu của hộp thoại (thay alert) */
+.bch-form-error {
+  position: fixed;
+  top: 12px;
+  z-index: 10050;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.bch-form-error > span {
+  pointer-events: auto;
+  cursor: pointer;
+  max-width: min(460px, calc(100% - 32px));
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: #b91c1c;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  animation: bchCardIn 0.18s ease both;
+}
+.bch-empty-note {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--bch-muted);
+  border: 1px dashed var(--bch-border);
+  border-radius: 9px;
+}
+.bch-footer-row > .bch-btn:only-child {
+  grid-column: 1 / -1;
+}
+
+/* Windows "tắt hiệu ứng động": bỏ mọi animation/transition còn lại */
+@media (prefers-reduced-motion: reduce) {
+  .bch-shell *,
+  .bch-shell *::before,
+  .bch-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+.bch-popup-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--bch-text-soft);
+}
+
+.bch-popup-setting-note {
+  margin: 8px 0 10px;
+  color: var(--bch-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.bch-message-popup {
+  display: flex;
+  align-items: flex-start;
+  width: 100vw;
+  height: 100vh;
+  padding: 12px;
+  background: var(--bch-bg, #0f172a);
+  color: var(--bch-text);
+  border: 1px solid var(--bch-border, #334155);
+  overflow: hidden;
+}
+
+.bch-message-popup-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bch-message-popup-open img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.bch-message-popup-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.bch-message-popup-profile,
+.bch-message-popup-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bch-message-popup-profile {
+  color: var(--bch-muted);
+  font-size: 12px;
+}
+
+.bch-message-popup-copy strong {
+  font-size: 15px;
+}
+
+.bch-message-popup-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
 }
