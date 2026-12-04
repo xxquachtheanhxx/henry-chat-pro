@@ -16,6 +16,8 @@
 8. [Sprint sửa lỗi đầu tiên (5 hạng mục)](#8-sprint-sửa-lỗi-đầu-tiên-5-hạng-mục)
 9. [Kế hoạch cập nhật: Bảo mật · Chạy nhẹ · Mượt](#9-kế-hoạch-cập-nhật-bảo-mật--chạy-nhẹ--mượt)
 10. [Tiến độ thực hiện](#10-tiến-độ-thực-hiện-cập-nhật-2026-11-22)
+11. [Kế hoạch nâng cấp theo nhánh hiện tại](#11-kế-hoạch-nâng-cấp-theo-nhánh-hiện-tại)
+12. [Cài đặt và phát hành Windows 3.1](#12-cài-đặt-và-phát-hành-windows-31)
 
 ---
 
@@ -428,3 +430,66 @@ Sửa thêm trực tiếp trên nhánh thử, chưa có PR riêng:
 - Trả lời nhanh không tự gửi: chỉ điền vào ô chat để người dùng kiểm tra người nhận.
 - Mã ghép đôi LAN hiện gửi không mã hoá trong mạng LAN; Henry chưa quyết có cần mã hoá trước khi merge PR #4 hay không.
 - `src-tauri/target-win/` là thư mục sinh ra khi check target Windows trên Linux, không commit.
+
+## 11. Kế hoạch nâng cấp theo nhánh hiện tại
+
+Rà soát ngày 04/12/2026 trên `devin/1795281350-ui-polish`, commit `172e836`. Dùng nhánh này làm mốc đối chiếu khi xử lý các mục còn lại. Giữ hành vi ghim và phím tắt profile hiện tại, chỉ điền bản nháp khi trả lời nhanh, giữ nguyên giới hạn của Zalo Web. Các mốc 3.0.x, 3.1 và 3.2 dưới đây là đề xuất.
+
+### 11.1. Hiện trạng đã đối chiếu
+
+React/Vite chạy cả cửa sổ chính lẫn trung tâm thông báo. Tauri/Rust quản lý một WebView2 và thư mục phiên đăng nhập riêng cho mỗi profile. Trên Windows, WebView chat được nhúng qua HWND. Kiểm thử bố cục, focus và khay hệ thống cần chạy trên app desktop.
+
+- Nhánh hiện tại đã có CI Windows, chạy typecheck, build frontend và `cargo check`. Đã có unit test Rust cho đường dẫn tải file và vòng đời relay proxy. [CI](.github/workflows/ci.yml), [download_utils.rs](src-tauri/src/download_utils.rs), [net.rs](src-tauri/src/net.rs).
+- Mã hiện tại đã chờ đọc snapshot trước khi tự lưu, tách lệnh cập nhật bố cục khỏi việc chuyển profile, tự thoát khi chọn đóng hẳn, khởi động LAN khi mở bảng LAN lần đầu và yêu cầu mã ghép đôi để trao đổi dữ liệu. Trả lời nhanh chỉ điền bản nháp. Cấu hình quyền riêng tư toàn cục đã đi vào WebView và có cơ chế giữ qua lần tải lại. Ca thực tế theo từng dịch vụ vẫn cần chạy. [App.tsx](src/App.tsx), [lib.rs](src-tauri/src/lib.rs), [lan.rs](src-tauri/src/lan.rs).
+- Trên máy Windows hiện tại, `npm.cmd run build`, `tsc --noEmit -p . --strict` và `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` đều qua. Rust qua 5/5 test. Bundle frontend khoảng 233 kB JS và 46 kB CSS trước gzip. Kiểm tra thêm `--noUnusedLocals --noUnusedParameters` còn hai mục thừa là `toggleAccountGroup` và import `React` trong `main.tsx`. Ma trận thao tác trên bản đóng gói ở mục 11.5 vẫn cần chạy.
+
+### 11.2. P0 — Ổn định dữ liệu và thao tác chính cho 3.0.x
+
+| Thứ tự | Công việc | Tiêu chí nghiệm thu |
+| --- | --- | --- |
+| 1 | Để cửa sổ chính sở hữu trạng thái workspace. `notif` hiện chạy chung `App`, gồm các effect lưu danh sách, lựa chọn, snapshot và chuyển WebView. Chuyển `notif` sang nhận dữ liệu và gửi yêu cầu thao tác cho cửa sổ chính. | Mở/ẩn/mở lại `notif` trong lúc đổi profile, đổi cài đặt hoặc thêm/xóa tài khoản. Khung chat, tài khoản đang chọn và snapshot giữ trạng thái mới nhất của cửa sổ chính. |
+| 2 | Làm chắc việc lưu và khôi phục. Phân biệt snapshot chưa tồn tại, lỗi đọc và dữ liệu hỏng. Kiểm tra schema, ghi tuần tự, giữ bản hợp lệ gần nhất và lưu đủ cấu hình workspace, gồm nhóm, ghim, cài đặt và trạng thái profile đã xóa. Tương thích dữ liệu 3.0.0 và giữ thư mục phiên theo profile. | Xóa dữ liệu trình duyệt của bản thử, khôi phục snapshot cũ, đọc JSON hỏng và khởi động lại sau khi ngắt ghi. Khôi phục được dữ liệu hợp lệ, báo rõ lỗi và giữ phiên đăng nhập. |
+| 3 | Trả kết quả thật cho hai thao tác. Điền bản nháp cần phản hồi từ WebView sau khi ô soạn thảo được điền và giữ bản nháp nếu thao tác thất bại. Xóa profile cần báo đang chờ hoặc thất bại khi còn tệp bị khóa, kèm cách thử lại. | Bản nháp còn nguyên nếu profile chưa mở, ô soạn thảo chưa sẵn sàng hoặc trang không được hỗ trợ. Giao diện chỉ báo xóa hoàn tất sau khi thư mục phiên đã được xóa. Khởi động lại không làm profile đã xóa xuất hiện trở lại. |
+| 4 | Thêm `cargo test --locked` vào CI hiện có, rồi bổ sung test cho các ca khôi phục và dữ liệu cũ ở trên. Chạy ma trận thủ công trên bản Windows đóng gói trước khi phát hành. | Build, typecheck và test Rust qua. Kiểm tra bằng tài khoản thử cho các ca ở mục 11.5. Lưu kết quả theo commit và phiên bản WebView2. |
+
+Điểm vào cho các mục trên là [effect khôi phục và ghi snapshot](src/App.tsx#L1011), [lệnh lưu snapshot](src-tauri/src/lib.rs#L2561), [trả lời nhanh](src-tauri/src/lib.rs#L2660) và [xóa profile](src-tauri/src/lib.rs#L2743).
+
+### 11.3. P1 — Bảo mật và độ tin cậy cho 3.1
+
+- Chuyển mật khẩu proxy khỏi `localStorage` và JSON sang Windows Credential Manager. Di chuyển theo profile, xác nhận đọc được thông tin mới rồi mới xóa bản cũ. Kiểm tra proxy HTTP/SOCKS5 có và không có xác thực, cùng khả năng mở lại profile sau nâng cấp. [App.tsx](src/App.tsx#L205), [net.rs](src-tauri/src/net.rs).
+- Thu hẹp quyền WebView. Kiểm tra nguồn và profile của thông điệp bridge, chỉ bật thao tác cần thiết, giới hạn kích thước dữ liệu, ràng buộc nguồn cho các sự kiện đổi tiêu đề. Cấp mic/camera theo nguồn tin cậy và lựa chọn người dùng. Bật CSP cho giao diện nội bộ sau khi kiểm tra tương thích và đánh giá bỏ `withGlobalTauri`. Nghiệm thu qua đăng nhập, thông báo, phím tắt và nghe/gọi. [bridge.rs](src-tauri/src/bridge.rs#L146), [lib.rs](src-tauri/src/lib.rs#L2221), [tauri.conf.json](src-tauri/tauri.conf.json).
+- Cho người dùng bật/tắt chia sẻ LAN rõ ràng và hiển thị lỗi khởi tạo để thử lại. Truyền file theo luồng từ Rust để giảm bộ nhớ tạm do base64. Ước lượng riêng phương án ghép đôi có mã hóa vì ảnh hưởng tương thích giữa hai máy. Kiểm thử sai mã, hết hạn, ngắt giữa chừng, tải đồng thời và kết nối tới bản cũ. [App.tsx](src/App.tsx#L867), [lan.rs](src-tauri/src/lan.rs).
+- Đưa lỗi tải WebView2 lên giao diện, gồm thư mục không ghi được, tải bị hủy, tải gián đoạn và trạng thái thư mục đích. Kiểm tra đích mặc định, đích tùy chỉnh sau khi mở lại, trùng tên khi tải đồng thời và xử lý khi thư mục đã chọn không còn khả dụng. [lib.rs](src-tauri/src/lib.rs#L1671), [download_utils.rs](src-tauri/src/download_utils.rs).
+
+### 11.4. P2 — Hiệu năng và bảo trì cho 3.2
+
+- Đo bản release hiện tại với 1, 3 và 10 profile đã mở lần lượt, ghi số WebView còn sống, tổng RAM/CPU cây tiến trình app và WebView2, thời gian mở nguội, đổi profile đang mở, mở lại profile đã giải phóng và phục hồi từ khay. Đo cả khi có tin nhắn và khi app nằm ở khay. Dùng cùng cấu hình phần cứng, WebView2 và profile khi so sánh.
+- Dựa vào số đo để chỉnh chính sách ngủ và giải phóng WebView. Ưu tiên giữ các profile cần nhận thông báo. Kiểm tra vòng đời khi profile đang có cuộc gọi hoặc lượt tải. Tách số đo chuyển nhanh và chuyển nguội để thấy đúng chi phí. [lib.rs](src-tauri/src/lib.rs#L1478).
+- Tách `App.tsx` theo workspace, thông báo, LAN và cài đặt. Ở Rust, tách theo vòng đời WebView, thông báo, tải file và lưu trữ, giữ giao diện lệnh Tauri tương thích trong từng bước. Thực thi TypeScript `strict` qua CI, xử lý hai mục thừa trước khi bật kiểm tra biến không dùng. Cập nhật dependency theo nhóm nhỏ sau khi có đủ kiểm thử hồi quy.
+- Chuẩn hóa hướng dẫn build và đóng gói cho Windows. Dùng cài dependency theo lockfile và cung cấp bộ cài kiểm thử từ CI. Xác minh cài mới và nâng cấp tại chỗ bằng bộ dữ liệu 3.0.0 trước khi phát hành.
+
+### 11.5. Ma trận kiểm thử Windows trước khi phát hành
+
+| Luồng | Ca nghiệm thu |
+| --- | --- |
+| Khay và khung chat | Thu xuống khay, mở bằng double-click, mở bằng thông báo, đổi cửa sổ đang focus, khôi phục profile dùng lần cuối, đóng hẳn khi tắt thu xuống khay. Thử lặp lại và thử trên hai mức DPI. |
+| Nhiều profile | Mở hai tài khoản cùng nền tảng để xác nhận cách ly phiên. Lọc nhóm/nền tảng giữ nguyên profile đang chọn. Dùng phím chuyển profile từ ô chat và kiểm tra danh sách đang chạy sau khi đóng hoặc giải phóng WebView. |
+| Thông báo và gọi | Nhận tin khi app hiện, ở khay và có profile nền. Mở đúng profile từ thông báo, kiểm tra chế độ điền bản nháp, quyền mic/camera và nghe/gọi theo nền tảng hỗ trợ. |
+| Tải file và LAN | Kiểm tra tải mặc định/tùy chỉnh, tên tiếng Việt, trùng tên, hủy tải, thư mục mất quyền ghi, gửi/nhận hai máy và gián đoạn giữa chừng. |
+| Dữ liệu và nâng cấp | Sao lưu/khôi phục, nâng cấp giữ nhóm/ghim/phiên đăng nhập, khởi động với JSON hỏng, xóa profile khi tệp còn khóa. Thử quyền riêng tư sau khi tải lại trên từng dịch vụ hỗ trợ. |
+
+## 12. Cài đặt và phát hành Windows 3.1
+
+Phiên bản 3.1 bỏ chia sẻ LAN, cuộc gọi ở cấp ứng dụng và trung tâm thông báo. Công tắc **Cài đặt → Thông báo → Hiện popup tin nhắn ở góc dưới bên phải** áp dụng cho các tài khoản đã bật thông báo. Có thể bấm popup để mở tài khoản tương ứng.
+
+### Bản portable
+
+Chạy `npm run build:portable`. Giải nén `dist-portable/Henry-Chat-Pro-Portable-Windows-x64.zip` vào thư mục có quyền ghi. Mở `Henry Chat Pro Portable.exe` và giữ `portable.flag` cạnh tệp exe. Ứng dụng lưu cấu hình, phiên WebView2 và thư mục tải mặc định trong `data/` cạnh exe. Windows cần có Microsoft Edge WebView2 Runtime. Phiên đăng nhập khi chuyển sang máy hoặc tài khoản Windows khác phụ thuộc vào cơ chế bảo vệ dữ liệu của WebView2.
+
+### Phát hành bản có cập nhật tự động
+
+1. Tạo cặp khóa ký Tauri bằng `npm run tauri -- signer generate --write-keys <đường-dẫn-ngoài-repo>`. Giữ khóa riêng và mật khẩu ở nơi an toàn.
+2. Trong GitHub Actions của kho nguồn, lưu nội dung khóa công khai vào biến `HENRY_UPDATER_PUBLIC_KEY`, nội dung khóa riêng vào secret `TAURI_SIGNING_PRIVATE_KEY` và mật khẩu vào secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` nếu có.
+3. Đồng bộ phiên bản trong `package.json`, `Cargo.toml` và `tauri.conf.json`, rồi đẩy tag ổn định tương ứng, ví dụ `v3.1.0`. Workflow [Release Windows](.github/workflows/release-windows.yml) tạo bộ cài NSIS, ZIP portable và manifest `latest.json` cho cả hai loại bản phát hành. Máy người dùng cần truy cập được GitHub Release.
+
+Bản phát hành từ workflow kiểm tra bản mới khi mở ứng dụng, định kỳ khi ứng dụng đang chạy và qua nút **Kiểm tra cập nhật** trong Cài đặt. Sau khi gói tải xuống vượt qua xác thực chữ ký và phiên bản, bản cài đặt chạy bộ cài NSIS. Bản portable thay tệp exe rồi mở lại với cùng thư mục dữ liệu.

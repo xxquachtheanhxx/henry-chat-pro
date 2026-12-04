@@ -1,0 +1,96 @@
+name: Release Windows
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      HENRY_UPDATER_PUBLIC_KEY: ${{ vars.HENRY_UPDATER_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Validate tag and signing configuration
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release tag must match the stable version in tauri.conf.json."
+          }
+          if (-not $env:HENRY_UPDATER_PUBLIC_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            throw "Set the updater public key and private signing key before publishing."
+          }
+      - name: Install dependencies
+        run: npm ci
+      - name: Check application
+        shell: pwsh
+        run: |
+          npx tsc --noEmit -p . --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build signed installer and portable package
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $releaseConfig = @{
+            bundle = @{ createUpdaterArtifacts = $true }
+            plugins = @{ updater = @{
+              pubkey = $env:HENRY_UPDATER_PUBLIC_KEY.Trim()
+              windows = @{ installMode = "passive" }
+            } }
+          }
+          $releaseConfig | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 .tauri-release.json
+          npm run tauri -- build --config .tauri-release.json --bundles nsis -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:portable -- --skip-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath src-tauri/target/release/henry-chat-pro.exe -Destination dist-portable/Henry-Chat-Pro-Portable-Windows-x64.exe
+          npm run tauri -- signer sign --app-version ($env:GITHUB_REF_NAME.Substring(1)) dist-portable/Henry-Chat-Pro-Portable-Windows-x64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $bundle = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $bundle) { throw "Windows installer not found." }
+          $installerPath = "dist-portable/Henry-Chat-Pro-Windows-x64-setup.exe"
+          Copy-Item -LiteralPath $bundle.FullName -Destination $installerPath
+          Copy-Item -LiteralPath "$($bundle.FullName).sig" -Destination "$installerPath.sig"
+          $installer = Get-Item -LiteralPath $installerPath
+          $portableExe = Get-Item dist-portable/Henry-Chat-Pro-Portable-Windows-x64.exe
+          $portableZip = Get-Item dist-portable/Henry-Chat-Pro-Portable-Windows-x64.zip
+          $tag = $env:GITHUB_REF_NAME
+          $baseUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag"
+          $platforms = @{}
+          foreach ($entry in @(@{ Key = "windows-x86_64"; File = $installer }, @{ Key = "windows-x86_64-portable"; File = $portableExe })) {
+            $platforms[$entry.Key] = @{
+              url = "$baseUrl/$([Uri]::EscapeDataString($entry.File.Name))"
+              signature = (Get-Content -Raw -LiteralPath "$($entry.File.FullName).sig").Trim()
+            }
+          }
+          $manifest = @{
+            version = $tag.Substring(1)
+            pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = $platforms
+          } | ConvertTo-Json -Depth 5
+          $manifest | Set-Content -Encoding utf8 dist-portable/latest.json
+          gh release create $tag $installer.FullName "$($installer.FullName).sig" $portableZip.FullName $portableExe.FullName "$($portableExe.FullName).sig" dist-portable/latest.json --verify-tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

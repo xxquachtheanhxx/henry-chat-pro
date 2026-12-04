@@ -4,6 +4,7 @@ src-tauri/target/
 
 # Build output
 dist/
+dist-portable/
 
 # Diagnostics / temp
 .diag/

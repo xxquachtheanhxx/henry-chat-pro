@@ -358,7 +358,11 @@ fn handle_relay_client(mut client: TcpStream, cfg: &ProxyConfig) -> Result<(), S
     if method == "CONNECT" {
         let mut upstream = connect_timeout(&cfg.host.trim(), cfg.port, Duration::from_secs(15))?;
         if cfg.kind_norm() == "socks5" {
+            let _ = upstream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = upstream.set_write_timeout(Some(Duration::from_secs(20)));
             socks5_connect(&mut upstream, &target, &cfg.username, &cfg.password)?;
+            let _ = upstream.set_read_timeout(None);
+            let _ = upstream.set_write_timeout(None);
         } else {
             let mut req = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n");
             if cfg.needs_auth() {
@@ -390,8 +394,12 @@ fn handle_relay_client(mut client: TcpStream, cfg: &ProxyConfig) -> Result<(), S
     // HTTP thuần (không TLS): chuyển tiếp nguyên request, chèn header xác thực.
     let mut upstream = connect_timeout(&cfg.host.trim(), cfg.port, Duration::from_secs(15))?;
     if cfg.kind_norm() == "socks5" {
+        let _ = upstream.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = upstream.set_write_timeout(Some(Duration::from_secs(20)));
         let host_port = absolute_uri_host_port(&target);
         socks5_connect(&mut upstream, &host_port, &cfg.username, &cfg.password)?;
+        let _ = upstream.set_read_timeout(None);
+        let _ = upstream.set_write_timeout(None);
     }
     let rewritten = rewrite_plain_request(&text, cfg);
     upstream
@@ -651,5 +659,18 @@ mod tests {
         assert!(!map.contains_key(&key));
         drop(map);
         assert!(connect_timeout("127.0.0.1", port_a, Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn base64_and_header_rewriting_work() {
+        assert_eq!(base64_encode(b"user:pass"), "dXNlcjpwYXNz");
+        assert_eq!(split_host_port("example.com:8443"), ("example.com".into(), 8443));
+        assert_eq!(absolute_uri_host_port("https://example.com/a"), "example.com:443");
+
+        let cfg = auth_proxy();
+        let req = "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic old\r\n\r\n";
+        let rewritten = rewrite_plain_request(req, &cfg);
+        assert!(!rewritten.contains("Basic old"));
+        assert!(rewritten.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"));
     }
 }
